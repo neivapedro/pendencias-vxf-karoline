@@ -4,7 +4,7 @@ App de acompanhamento de projetos e pendências das contas de Instagram da agên
 Funciona no iPhone, no Android e no computador (PWA: abre pelo link e vira ícone na tela inicial).
 
 - Especificação completa: [`docs/ESPECIFICACAO.md`](docs/ESPECIFICACAO.md)
-- Custo: zero (GitHub Pages + Supabase gratuito)
+- Custo: zero (GitHub Pages + projeto Supabase gratuito já existente)
 
 ## Como está organizado
 
@@ -14,70 +14,48 @@ Funciona no iPhone, no Android e no computador (PWA: abre pelo link e vira ícon
 | `js/config.js` | Onde ficam os dados de conexão com o Supabase |
 | `vendor/` | Bibliotecas (Supabase e gerador de PDF), sem depender de internet externa |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Instalação como app e notificações |
-| `supabase/schema.sql` | Banco de dados, permissões, Log imutável e avisos diários |
-| `supabase/functions/send-push/` | Envio das notificações para o celular |
+| `supabase/migrations/` | Banco de dados, permissões, Log imutável e avisos diários |
+| `supabase/primeiro_acesso.sql` | Libera a Karoline como administradora |
+| `supabase/functions/gp-enviar-push/` | Envio das notificações para o celular |
+| `.github/workflows/atualizar-supabase.yml` | Aplica o banco e publica a função sozinho |
 
 ## Modo demonstração
 
-Com `js/config.js` vazio, o app abre em **modo demonstração**: sem login, com dados de exemplo
-(Bookworm e Banzai) salvos só no aparelho. Em **Ajustes › Entrar como** dá para testar como cada pessoa.
+Com `ONLINE: false` em `js/config.js` (ou abrindo o link com `?demo`), o app abre em **modo demonstração**:
+sem login, com dados de exemplo (Bookworm e Banzai) salvos só no aparelho. Em **Ajustes › Entrar como** dá para testar como cada pessoa.
 
 Para rodar no computador: `python3 -m http.server 8000` nesta pasta e abrir `http://localhost:8000`.
 
-## Colocar no ar (passo a passo)
+## Supabase
 
-### 1. Supabase (banco, login e tempo real)
+Usa o **mesmo projeto** do Diário de Carga, app-dieta e app-nenem (`dqxpiyjdwwrcwkcuuyys`), seguindo o mesmo padrão:
 
-1. Crie uma conta gratuita em supabase.com e um projeto novo (região São Paulo).
-2. Em **SQL Editor**, cole e rode todo o arquivo `supabase/schema.sql`.
-3. No mesmo editor, libere a Karoline como administradora (troque o e-mail):
-   ```sql
-   insert into public.allowed_emails (email, name, initials, color, is_admin)
-   values ('email-da-karoline@exemplo.com', 'Karoline', 'K', '#C8864B', true);
-   ```
-4. Em **Authentication › URL Configuration**, coloque em *Site URL* e em *Redirect URLs* o endereço do app
-   (ex.: `https://neivapedro.github.io/pendencias-vxf-karoline/`).
-5. Em **Project Settings › API**, copie a *Project URL* e a *anon public key* para `js/config.js`
-   (`SUPABASE_URL` e `SUPABASE_ANON_KEY`). Essas duas podem ficar públicas: quem protege os dados são as regras do banco.
-   **Nunca** coloque a `service_role` key no código.
+- Tabelas e funções com prefixo `gp_`, protegidas por RLS. Quem não foi liberado pela Karoline não vê nada deste app.
+- O cadastro nunca é bloqueado (para não atrapalhar os outros apps). Quem já tem conta no projeto entra com a mesma senha.
+- Notificações reutilizam as chaves VAPID e o `CRON_SECRET` já configurados para o app-dieta, além dos segredos do Vault `app_dieta_projeto_url` e `app_dieta_cron_secret`.
+- O workflow **Atualizar Supabase** aplica `supabase/migrations/` e publica a função `gp-enviar-push` sozinho. Ele precisa do segredo `SUPABASE_ACCESS_TOKEN` neste repositório.
+- O "manter acordado" do app-dieta já mantém o projeto ativo.
 
-### 2. Notificações no celular
+### Ligar o app (uma vez)
 
-1. Gere as chaves (no computador, com Node instalado): `npx web-push generate-vapid-keys`
-2. Coloque a chave **pública** em `js/config.js` (`VAPID_PUBLIC_KEY`).
-3. Instale a CLI do Supabase e publique a função:
-   ```bash
-   supabase login
-   supabase link --project-ref SEU_PROJECT_REF
-   supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:seu-email PUSH_SECRET=uma-senha-longa-qualquer
-   supabase functions deploy send-push --no-verify-jwt
-   ```
-4. Diga ao banco para onde mandar os avisos (SQL Editor):
-   ```sql
-   insert into public.private_config (key, value) values
-     ('push_function_url', 'https://SEU_PROJECT_REF.supabase.co/functions/v1/send-push'),
-     ('push_secret', 'a-mesma-senha-do-PUSH_SECRET');
-   ```
-5. Cada pessoa ativa em **Ajustes › Avisos no celular**. No iPhone: iOS 16.4+ e app adicionado à Tela de Início.
+1. Repositório › **Settings › Secrets and variables › Actions** › *New repository secret*: `SUPABASE_ACCESS_TOKEN` (o mesmo token do app-dieta, ou um novo em supabase.com/dashboard/account/tokens).
+2. **Actions › Atualizar Supabase › Run workflow**. Isso cria as tabelas e publica a função.
+3. **SQL Editor** do Supabase: rode `supabase/primeiro_acesso.sql` com o e-mail da Karoline.
+4. **Authentication › URL Configuration › Redirect URLs**: adicione `https://neivapedro.github.io/pendencias-vxf-karoline/`.
+5. Em `js/config.js`, troque `ONLINE: false` para `ONLINE: true`.
 
-Os avisos diários (véspera, dia e atraso de prazo; aguardando cliente) rodam às 8h de Brasília.
+### GitHub Pages (o link do app)
 
-### 3. GitHub Pages (o link do app)
+**Settings › Pages** › *Deploy from a branch* › escolha a branch do app e a pasta `/ (root)`.
+Endereço: `https://neivapedro.github.io/pendencias-vxf-karoline/`
 
-Em **Settings › Pages** do repositório, escolha *Deploy from a branch*, a branch do app e a pasta `/ (root)`.
-O endereço fica `https://neivapedro.github.io/pendencias-vxf-karoline/`.
+### Instalar no celular
 
-### 4. Instalar no celular
-
-- **iPhone (Safari):** abrir o link › Compartilhar › *Adicionar à Tela de Início*.
+- **iPhone (Safari):** abrir o link › Compartilhar › *Adicionar à Tela de Início*. Notificações: iOS 16.4+ e app aberto pela Tela de Início.
 - **Android (Chrome):** abrir o link › menu › *Instalar app*.
 
-### 5. Equipe
+### Equipe
 
 A Karoline entra em **Ajustes › Pessoas e acessos**, libera nome e e-mail de cada pessoa e manda o link.
 A pessoa toca em **Primeiro acesso**, digita o e-mail e cria a própria senha.
-
-## Observação sobre o plano gratuito do Supabase
-
-O projeto gratuito é pausado após 7 dias sem nenhum acesso. Com uso diário isso não acontece;
-se acontecer, basta reativar no painel do Supabase.
+Os avisos diários (véspera, dia e atraso de prazo; aguardando cliente) chegam às 8h de Brasília.

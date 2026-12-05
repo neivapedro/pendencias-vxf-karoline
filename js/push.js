@@ -26,7 +26,7 @@ export async function enablePush() {
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CONFIG.VAPID_PUBLIC_KEY) });
   const json = sub.toJSON();
-  const { error } = await sb.from('push_subscriptions').upsert({ user_id: state.me.id, endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, user_agent: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' });
+  const { error } = await sb.from('gp_push_subscriptions').upsert({ user_id: state.me.id, endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, user_agent: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' });
   if (error) return { ok: false, msg: 'Não foi possível salvar a inscrição: ' + error.message };
   return { ok: true, msg: 'Notificações ativadas neste aparelho.' };
 }

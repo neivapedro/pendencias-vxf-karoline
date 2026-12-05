@@ -46,11 +46,13 @@ window.addEventListener('storage', (e) => {
 
 /* ---------------- Backend Supabase ---------------- */
 export let sb = null;
+// No Supabase as tabelas deste app têm o prefixo gp_ (projeto compartilhado com outros apps)
+const P = (t) => 'gp_' + t;
 const remote = {
   async fetchAll(table) {
     const out = []; const size = 1000;
     for (let from = 0; ; from += size) {
-      const { data, error } = await sb.from(table).select('*').range(from, from + size - 1);
+      const { data, error } = await sb.from(P(table)).select('*').range(from, from + size - 1);
       if (error) throw error;
       out.push(...data);
       if (data.length < size) break;
@@ -59,29 +61,30 @@ const remote = {
   },
   async insert(table, rows) {
     for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await sb.from(table).insert(rows.slice(i, i + 500));
+      const { error } = await sb.from(P(table)).insert(rows.slice(i, i + 500));
       if (error) throw error;
     }
   },
   async update(table, ids, patch) {
-    const { error } = await sb.from(table).update(patch).in('id', ids);
+    const { error } = await sb.from(P(table)).update(patch).in('id', ids);
     if (error) throw error;
   },
   async remove(table, ids) {
-    const { error } = await sb.from(table).delete().in('id', ids);
+    const { error } = await sb.from(P(table)).delete().in('id', ids);
     if (error) throw error;
   },
   async upsertSetting(key, value) {
-    const { error } = await sb.from('settings').upsert({ key, value }, { onConflict: 'key' });
+    const { error } = await sb.from(P('settings')).upsert({ key, value }, { onConflict: 'key' });
     if (error) throw error;
   },
   subscribed: false,
   subscribe() {
     if (this.subscribed) return;
     this.subscribed = true;
-    sb.channel('radar-all')
-      .on('postgres_changes', { event: '*', schema: 'public' }, (p) => {
-        const table = p.table;
+    const ch = sb.channel('gp-tempo-real');
+    for (const t of TABLES) {
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: P(t) }, (p) => {
+        const table = t;
         if (table === 'settings') { if (p.new?.key) state.settings[p.new.key] = p.new.value; emit(); return; }
         if (!state[table]) return;
         if (p.eventType === 'DELETE') state[table] = state[table].filter(r => r.id !== p.old.id);
@@ -91,8 +94,9 @@ const remote = {
           if (table === 'profiles' && p.new.id === state.me?.id) state.me = { ...state.me, ...p.new };
         }
         emit();
-      })
-      .subscribe();
+      });
+    }
+    ch      .subscribe();
   },
 };
 
@@ -116,13 +120,15 @@ export async function init() {
     autoPurge();
     return { ok: true };
   }
-  sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+  sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gp-auth' } });
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return { ok: false, reason: 'login' };
   return loadRemote(session.user);
 }
 
 export async function loadRemote(user) {
+  // Cria o perfil de quem já tinha conta no projeto (outros apps) e foi liberado pela Karoline
+  try { await sb.rpc('gp_entrar'); } catch (e) { console.warn('gp_entrar', e); }
   const db = {};
   for (const t of TABLES) {
     try { db[t] = await remote.fetchAll(t); } catch (e) { console.warn('Falha ao carregar', t, e); db[t] = []; }

@@ -138,6 +138,7 @@ function loginScreen(mode = 'login', msg = '') {
     <div class="row" style="justify-content:space-between;margin-top:14px;font-size:13.5px">
       ${mode === 'login' ? `<a href="#" data-mode="first">Primeiro acesso</a><a href="#" data-mode="forgot">Esqueci minha senha</a>` : mode !== 'recovery' ? `<a href="#" data-mode="login">← Voltar para entrar</a>` : ''}
     </div>
+    ${mode === 'login' ? `<p class="faint small" style="margin-top:14px">Já usa outro app nosso com este e-mail? Entre com a mesma senha.</p>` : ''}
   </div></div>`;
   app.querySelectorAll('[data-mode]').forEach(a => a.onclick = (e) => { e.preventDefault(); loginScreen(a.dataset.mode); });
   const go = app.querySelector('[data-go]');
@@ -161,6 +162,7 @@ function loginScreen(mode = 'login', msg = '') {
     if (mode === 'first') {
       const { data, error } = await auth.signUp(email, pass);
       if (error) return err(/database|not allowed|liberad/i.test(error.message) ? 'Este e-mail ainda não foi liberado. Peça para a Karoline liberar seu acesso no app.' : /registered|exists/i.test(error.message) ? 'Este e-mail já tem cadastro. Use "Entrar" ou "Esqueci minha senha".' : error.message);
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) return err('Este e-mail já tem conta (de outro app nosso). Toque em "Voltar para entrar" e use a mesma senha, ou "Esqueci minha senha".');
       if (data.session) return start(data.user);
       return loginScreen('login', '✓Quase lá! Enviamos um e-mail de confirmação. Toque no link e depois entre aqui com sua senha.');
     }

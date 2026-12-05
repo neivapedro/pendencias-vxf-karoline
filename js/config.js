@@ -1,14 +1,18 @@
 // Configuração do app Gestão - Pendências.
-// Enquanto SUPABASE_URL estiver vazio, o app roda em MODO DEMONSTRAÇÃO:
-// os dados ficam só neste aparelho e não há login.
-// Depois de criar o projeto no Supabase, preencha os três campos abaixo
-// (a "anon key" e a chave pública VAPID podem ficar públicas; nunca coloque
-// aqui a service_role key nem a chave privada VAPID).
+// Usa o mesmo projeto Supabase do Diário de Carga, app-dieta e app-nenem
+// (tabelas com prefixo gp_). Estes valores são públicos por natureza: a chave
+// publicável e a chave VAPID pública podem ficar no código. Os dados são
+// protegidos pelas regras (RLS) de cada tabela.
+//
+// ONLINE = false → MODO DEMONSTRAÇÃO: sem login, dados de exemplo só neste aparelho.
+// ONLINE = true  → login por e-mail e dados sincronizados entre todos.
+// Também dá para forçar a demonstração abrindo o link com ?demo
 export const CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
-  VAPID_PUBLIC_KEY: '',
+  ONLINE: false,
+  SUPABASE_URL: 'https://dqxpiyjdwwrcwkcuuyys.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_C3h222kH6rRIV1K7p2TNIA_TWNTU3h3',
+  VAPID_PUBLIC_KEY: 'BP0ONir-WP30mDUG7_gsYN_EAw0J-p_WSyBVZ4l51bBukAqn-_rGmlvoke_ruLmNX350OsXPn7l4cuEhpB1K2Qk',
   APP_NAME: 'Gestão - Pendências',
 };
 
-export const DEMO = !CONFIG.SUPABASE_URL;
+export const DEMO = !CONFIG.ONLINE || new URLSearchParams(location.search).has('demo');
