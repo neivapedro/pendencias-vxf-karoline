@@ -182,3 +182,25 @@ export function confirmSheet(title, text, okLabel = 'Confirmar', danger = false)
 export function hl(text) {
   return esc(text).replace(/(^|\s)@([\wÀ-ú]+)/g, '$1<span class="mention">@$2</span>');
 }
+
+/* ---------- Dica dos gráficos (hover, toque e foco) ---------- */
+let tipEl = null;
+function showTip(el) {
+  if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'tt'; document.body.appendChild(tipEl); }
+  const [title, ...rest] = el.dataset.tip.split('\n');
+  tipEl.textContent = '';
+  const t = document.createElement('div'); t.className = 'tt-t'; t.textContent = title; tipEl.appendChild(t);
+  for (const line of rest) { const b = document.createElement('b'); b.textContent = line; b.style.display = 'block'; tipEl.appendChild(b); }
+  tipEl.style.display = 'block';
+  const r = el.getBoundingClientRect();
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  tipEl.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  tipEl.style.top = (r.top > h + 14 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  el.classList.add('hov');
+}
+function hideTip(el) { if (tipEl) tipEl.style.display = 'none'; el?.classList?.remove('hov'); }
+document.addEventListener('pointerover', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); });
+document.addEventListener('pointerout', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) hideTip(el); });
+document.addEventListener('focusin', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); });
+document.addEventListener('focusout', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) hideTip(el); });
+window.addEventListener('scroll', () => tipEl && (tipEl.style.display = 'none'), { passive: true });

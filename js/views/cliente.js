@@ -5,8 +5,9 @@ import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, 
 import { quickAdd } from '../sheets.js';
 import { openReport } from './relatorios.js';
 import { openImport } from '../importer.js';
+import { renderPainel, mountPainel } from './painel.js';
 
-const vs = { filter: 'all', collapsed: {} };
+const vs = { filter: 'all', collapsed: {}, tab: 'lista' };
 
 export function renderCliente(id, ym) {
   const c = client(id);
@@ -36,6 +37,10 @@ export function renderCliente(id, ym) {
         <button class="btn primary" data-start="${ym}">Iniciar ${ymName(ym)}</button>
       </div></div>`;
   }
+
+  const tabs = `<div class="row" style="justify-content:space-between;margin-top:4px"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">📊 Painel</button></div>
+    ${vs.tab === 'painel' ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>` : ''}</div>`;
+  if (vs.tab === 'painel') return `<div class="container">${head}${tabs}${renderPainel(id, ym)}</div>`;
 
   const st = monthStats(items);
   const kpis = `<div class="kpis">
@@ -90,11 +95,13 @@ export function renderCliente(id, ym) {
     </div>`;
   }).join('');
 
-  return `<div class="container">${head}${kpis}${toolbar}${sections || empty('🔎', 'Nada com este filtro.')}</div>`;
+  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('🔎', 'Nada com este filtro.')}</div>`;
 }
 
 export function mountCliente(root, id, ym) {
   ym ||= currentYM();
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { vs.tab = b.dataset.tab; window.dispatchEvent(new Event('rerender')); });
+  if (vs.tab === 'painel') mountPainel(root);
   root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = `#/cliente/${id}/${b.dataset.go}`; });
   root.querySelector('[data-start]')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await createMonth(id, ym); toast(`${ymLabel(ym)} iniciado`); });
   root.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {

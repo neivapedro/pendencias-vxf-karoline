@@ -1,11 +1,11 @@
 // Service worker: funciona como app instalado, guarda os arquivos para abrir rápido
 // e recebe as notificações no celular.
-const VERSION = 'gp-v2';
+const VERSION = 'gp-v3';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/config.js', './js/util.js', './js/model.js', './js/store.js', './js/seed.js', './js/ui.js', './js/sheets.js',
   './js/importer.js', './js/push.js', './js/report-pdf.js', './js/report-text.js',
-  './js/views/hoje.js', './js/views/clientes.js', './js/views/cliente.js', './js/views/calendario.js', './js/views/log.js', './js/views/relatorios.js', './js/views/ajustes.js',
+  './js/views/hoje.js', './js/views/clientes.js', './js/views/cliente.js', './js/views/calendario.js', './js/views/log.js', './js/views/relatorios.js', './js/views/ajustes.js', './js/views/painel.js',
   './vendor/supabase.min.js', './vendor/jspdf.umd.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
