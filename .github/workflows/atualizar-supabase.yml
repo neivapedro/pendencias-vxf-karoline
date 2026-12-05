@@ -1,6 +1,6 @@
 # Atualiza o Supabase sozinho: aplica o banco do app (idempotente) e publica a
 # função de notificações. Roda a cada mudança em supabase/ e pelo botão "Run workflow".
-# Requer o segredo SUPABASE_ACCESS_TOKEN (o mesmo token pessoal usado no app-dieta)
+# Requer o segredo SUPABASE_ACCESS_TOKEN (token da Supabase com acesso ao projeto)
 # em Settings → Secrets and variables → Actions. Sem ele, só avisa e não faz nada.
 name: Atualizar Supabase
 
