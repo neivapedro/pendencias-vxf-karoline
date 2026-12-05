@@ -2,10 +2,12 @@
 import { CONFIG, DEMO } from './config.js';
 import { esc } from './util.js';
 import { state, init, onChange, emit, auth, loadRemote, unreadCount, item } from './store.js';
-import { ICON, logoSVG, showPersonPop, activeSheet, closeSheet, toast } from './ui.js';
+import { ICON, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
+import { ymLabel } from './util.js';
 import { openItem, quickStatus, quickAdd, openNotifications, openSearch } from './sheets.js';
 import { renderHoje } from './views/hoje.js';
-import { renderClientes } from './views/clientes.js';
+import { initSwipe } from './swipe.js';
+import { renderClientes, mountClientes } from './views/clientes.js';
 import { renderCliente, mountCliente } from './views/cliente.js';
 import { renderCalendario, mountCalendario } from './views/calendario.js';
 import { renderLog, mountLog } from './views/log.js';
@@ -88,7 +90,7 @@ function renderView() {
   const scroll = window.scrollY;
   let html = '', mount = null;
   switch (r.name) {
-    case 'clientes': html = renderClientes(); break;
+    case 'clientes': html = renderClientes(); mount = () => mountClientes(view); break;
     case 'cliente': html = renderCliente(r.a, r.b); mount = () => mountCliente(view, r.a, r.b); break;
     case 'calendario': html = renderCalendario(); mount = () => mountCalendario(view); break;
     case 'log': html = renderLog(); mount = () => mountLog(view); break;
@@ -96,6 +98,7 @@ function renderView() {
     case 'ajustes': html = renderAjustes(r.a); mount = () => mountAjustes(view, r.a); break;
     default: html = renderHoje();
   }
+  view.classList.toggle('enter', !sameRoute);
   view.innerHTML = html;
   mount && mount();
   updateChrome();
@@ -107,6 +110,9 @@ function renderView() {
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) renderView(); }, 50));
 window.addEventListener('hashchange', () => { closeSheet(); renderView(); });
 window.addEventListener('rerender', renderView);
+window.addEventListener('month-complete', (e) => celebrate(`🎉 ${e.detail.client}: ${ymLabel(e.detail.ym)} 100% concluído!`));
+
+initSwipe();
 
 /* ---------- Cliques globais ---------- */
 document.addEventListener('click', (e) => {

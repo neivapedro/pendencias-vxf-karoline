@@ -1,6 +1,6 @@
 // Componentes visuais reutilizáveis.
 import { esc, fmtDM, fmtDateTime, relDay, ymName } from './util.js';
-import { STATUS, dueState, daysOpen, isOpen, isInfo, sectionTitle } from './model.js';
+import { STATUS, STATUS_INK, statusIcon, dueState, daysOpen, isOpen, isInfo, sectionTitle } from './model.js';
 import { state, person, client, sectionDef, waitingDays, itemComments } from './store.js';
 
 const svg = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -46,11 +46,36 @@ export function avatar(id, { size = '', text = '', at = '' } = {}) {
   return `<button class="av ${size}" style="--pc:${p.color}" data-pop-person="${p.id}" data-pop-text="${esc(text)}" data-pop-at="${esc(at)}" aria-label="${esc(p.name)}">${esc(p.initials || p.name[0])}</button>`;
 }
 
+/* ---------- Cliente: logo ou inicial ---------- */
+export function clientBadge(c, size = 40) {
+  if (!c) return '';
+  const st = `--c:${c.color};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;border-radius:${Math.round(size * 0.3)}px`;
+  return c.logo ? `<img class="client-badge logo" src="${esc(c.logo)}" alt="" style="${st}">` : `<span class="client-badge" style="${st}">${esc(c.name[0])}</span>`;
+}
+
+// Reduz a imagem escolhida para um quadrado de 160px (fica leve para salvar junto do cliente)
+export function imageToDataURL(file, size = 160) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = size;
+      const ctx = cv.getContext('2d');
+      const m = Math.min(img.width, img.height);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, size, size);
+      URL.revokeObjectURL(img.src);
+      resolve(cv.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => reject(new Error('Imagem inválida'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 /* ---------- Status ---------- */
 export function statusDot(it, attrs = '') {
   if (isInfo(it)) return `<span class="st info" ${attrs}></span>`;
   const s = STATUS[it.status] || STATUS.nao;
-  return `<button class="st ${s.key}" style="--sc:${s.color}" title="${s.label}" aria-label="Status: ${s.label}" ${attrs}></button>`;
+  return `<button class="st ${s.key}" style="--sc:${s.color}" title="${s.label}" aria-label="Status: ${s.label}" ${attrs}>${statusIcon(s.key)}</button>`;
 }
 
 export function dueTag(it) {
@@ -92,18 +117,20 @@ export function itemRow(it, { showClient = false, showSection = false } = {}) {
   const nComments = itemComments(it.id).length;
   const ctx = showClient ? `<div class="ctx"><i style="background:${c?.color}"></i>${esc(c?.name || '')}${showSection ? ` · ${esc(sectionTitle(sectionDef(it.section), it.ym))}` : ''}</div>` : '';
   return `<div class="item ${it.status === 'ok' ? 'done' : ''}" role="button" tabindex="0" data-open-item="${it.id}">
-    ${statusDot(it, `data-quick-status="${it.id}"`)}
+    ${statusDot(it, `data-quick-status="${it.id}"`).replace('class="st ', `class="st ${state.lastPop === it.id ? 'pop ' : ''}`)}
     <div class="body">${ctx}<div class="title">${esc(it.title)}</div>${sub.length ? `<div class="sub">${sub.join('')}</div>` : ''}</div>
     <div class="right">${nComments ? `<span class="faint small row" style="gap:3px">${ICON.comment.replace('<svg', '<svg width="14" height="14"')}${nComments}</span>` : ''}${it.assignee_id ? avatar(it.assignee_id, { text: 'Responsável' }) : ''}</div>
   </div>`;
 }
+
+export const statusChip = (k, size = 18) => `<span class="st mini ${k}" style="--sc:${STATUS[k].color}">${statusIcon(k, size * 0.6)}</span>`;
 
 export function stackBar(counts) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
   return `<div class="stackbar">${['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'].map(k => counts[k] ? `<span style="width:${counts[k] / total * 100}%;background:${STATUS[k].color}"></span>` : '').join('')}</div>`;
 }
 export function legend(counts) {
-  return `<div class="legend">${['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'].filter(k => counts[k]).map(k => `<span><i style="background:${STATUS[k].color}"></i>${STATUS[k].short} ${counts[k]}</span>`).join('')}</div>`;
+  return `<div class="legend">${['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'].filter(k => counts[k]).map(k => `<span class="row" style="gap:5px">${statusChip(k, 14)}${STATUS[k].short} ${counts[k]}</span>`).join('')}</div>`;
 }
 
 export const healthLabel = { green: 'Em dia', yellow: 'Atenção', red: 'Atrasos' };
@@ -204,3 +231,24 @@ document.addEventListener('pointerout', (e) => { const el = e.target.closest?.('
 document.addEventListener('focusin', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); });
 document.addEventListener('focusout', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) hideTip(el); });
 window.addEventListener('scroll', () => tipEl && (tipEl.style.display = 'none'), { passive: true });
+
+/* ---------- Comemoração quando o mês chega a 100% ---------- */
+export function celebrate(text) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { toast(text); return; }
+  const box = document.createElement('div'); box.className = 'confetti';
+  const colors = ['#22C55E', '#EAB308', '#F97316', '#3B82F6', '#C8864B', '#EC4899'];
+  for (let i = 0; i < 90; i++) {
+    const c = document.createElement('i');
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = colors[i % colors.length];
+    c.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+    c.style.setProperty('--r', (Math.random() * 720 - 360) + 'deg');
+    c.style.animationDuration = (1.6 + Math.random() * 1.4) + 's';
+    c.style.animationDelay = Math.random() * .4 + 's';
+    box.appendChild(c);
+  }
+  const msg = document.createElement('div'); msg.className = 'celebrate'; msg.textContent = text;
+  document.body.append(box, msg);
+  navigator.vibrate?.(30);
+  setTimeout(() => { box.remove(); msg.remove(); }, 3400);
+}

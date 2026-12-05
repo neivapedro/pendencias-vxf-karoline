@@ -1,6 +1,6 @@
 // Relatório em PDF com visual de dashboard (gerado no próprio aparelho).
-import { fmtDMY, fmtDM, ymLabel, isoToDate, fmtDateTime, nowISO } from './util.js';
-import { STATUS, isInfo, isOpen, dueState, monthStats, clientHealth, sectionTitle, sectionNum } from './model.js';
+import { fmtDMY, fmtDM, ymLabel, isoToDate, fmtDateTime, nowISO, ymAdd, today, MONTHS_SHORT } from './util.js';
+import { STATUS, isInfo, isOpen, isPendencia, daysOpen, dailyPct, dueState, monthStats, clientHealth, sectionTitle, sectionNum } from './model.js';
 import { client, template, monthItems, person, state, waitingDays } from './store.js';
 import { CONFIG } from './config.js';
 
@@ -50,9 +50,16 @@ export async function generatePDF({ clientIds, ym, version = 'full' }) {
 }
 
 /* ---------- Cabeçalho ---------- */
-function header(ctx, title, subtitle, color) {
+function header(ctx, title, subtitle, color, logo) {
   const { doc, W, M } = ctx;
   doc.setFillColor(...C.dark); doc.rect(0, 0, W, 38, 'F');
+  if (logo) {
+    try {
+      const fmt = /^data:image\/png/.test(logo) ? 'PNG' : 'JPEG';
+      doc.setFillColor(...C.card); doc.roundedRect(W - M - 25, 6.5, 25, 25, 3, 3, 'F');
+      doc.addImage(logo, fmt, W - M - 23.5, 8, 22, 22);
+    } catch (e) { /* logo inválida: segue sem */ }
+  }
   if (color) { doc.setFillColor(...rgb(color)); doc.rect(0, 38, W, 1.6, 'F'); }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...C.accent);
   doc.text(clean(CONFIG.APP_NAME.toUpperCase() + '  ·  ACOMPANHAMENTO DE PROJETO'), M, 12);
@@ -154,7 +161,7 @@ function clientPages(ctx, id, ym) {
   const c = client(id);
   const items = monthItems(id, ym);
   const last = items.reduce((m, i) => (i.updated_at > m ? i.updated_at : m), '');
-  header(ctx, c.name, `${ymLabel(ym)}  ·  Atualizado em ${last ? fmtDMY(isoToDate(last)) : '-'}`, c.color);
+  header(ctx, c.name, `${ymLabel(ym)}  ·  Atualizado em ${last ? fmtDMY(isoToDate(last)) : '-'}`, c.color, c.logo);
   if (!items.length) { ctx.doc.setFontSize(11); ctx.doc.setTextColor(...C.muted); ctx.doc.text('Mês ainda não iniciado.', ctx.M, ctx.y); return; }
   const st = monthStats(items);
   const andamento = st.by.prod + st.by.aprov;
@@ -165,6 +172,7 @@ function clientPages(ctx, id, ym) {
     ctx.version === 'client' ? { v: st.by.pend + st.by.nao, l: 'A iniciar / pendentes' } : { v: st.overdue, l: 'Atrasadas', color: st.overdue ? '#EF4444' : null },
   ]);
   statusBar(ctx, st.by);
+  charts(ctx, id, ym, items);
 
   const hidden = new Set(c.hidden_sections || []);
   const secs = template().filter(s => !hidden.has(s.n));
@@ -201,13 +209,14 @@ function clientPages(ctx, id, ym) {
     ctx.y += 3;
   }
   // Resumo por seção (mini barras)
-  blockTitle(ctx, 'Andamento por seção');
   const { doc, M, W } = ctx;
   const colW = (W - 2 * M - 6) / 2;
   const rows = secs.map(s => {
     const l = live.filter(i => i.section === s.n && !isInfo(i) && i.status && !i.carried_to);
     return { s, total: l.length, done: l.filter(i => i.status === 'ok').length, cli: l.filter(i => i.status === 'cli').length };
   }).filter(r => r.total);
+  ensure(ctx, 16 + Math.ceil(rows.length / 2) * 7.2);
+  blockTitle(ctx, 'Andamento por seção');
   const startY = ctx.y;
   rows.forEach((r, i) => {
     const col = i < Math.ceil(rows.length / 2) ? 0 : 1;
@@ -229,6 +238,101 @@ function clientPages(ctx, id, ym) {
     for (const it of list) itemLine(ctx, it);
     ctx.y += 2;
   }
+}
+
+/* ---------- Gráficos (painel) ---------- */
+function panel(ctx, x, y, w, h, title, sub) {
+  const { doc } = ctx;
+  doc.setFillColor(...C.soft); doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, y, w, h, 2.5, 2.5, 'FD');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...C.ink); doc.text(clean(title), x + 4, y + 6.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...C.muted); doc.text(clean(sub), x + 4, y + 10.5);
+  return { x: x + 4, y: y + 14, w: w - 8, h: h - 18 };
+}
+
+function lineChart(ctx, a, values, ym) {
+  const { doc } = ctx;
+  const ph = a.h - 6, px = a.x + 8, pw = a.w - 10;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); doc.setTextColor(...C.faint);
+  for (const v of [0, 50, 100]) {
+    const yy = a.y + ph - v / 100 * ph;
+    doc.text(`${v}%`, px - 1.5, yy + 1, { align: 'right' });
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.2);
+    if (v === 100) { doc.setLineDashPattern([1, 1], 0); doc.setDrawColor(...C.faint); }
+    doc.line(px, yy, px + pw, yy); doc.setLineDashPattern([], 0);
+  }
+  const [y0, m0] = ym.split('-').map(Number), days = new Date(y0, m0, 0).getDate();
+  const X = (i) => px + (days > 1 ? i / (days - 1) : 0) * pw, Y = (v) => a.y + ph - v / 100 * ph;
+  if (values.length > 1) {
+    doc.setDrawColor(...C.accent); doc.setLineWidth(0.7);
+    for (let i = 1; i < values.length; i++) doc.line(X(i - 1), Y(values[i - 1]), X(i), Y(values[i]));
+  }
+  if (values.length) {
+    const li = values.length - 1;
+    doc.setFillColor(...C.accent); doc.circle(X(li), Y(values[li]), 1.1, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...C.ink);
+    doc.text(`${values[li]}%`, Math.min(X(li) + 2, px + pw - 6), Y(values[li]) - 1.8);
+  }
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); doc.setTextColor(...C.faint);
+  doc.text('dia 1', px, a.y + ph + 4); doc.text(`dia ${days}`, px + pw, a.y + ph + 4, { align: 'right' });
+}
+
+function colChart(ctx, a, cols) {
+  const { doc } = ctx;
+  const n = cols.length, gap = 3, cw = (a.w - gap * (n - 1)) / n, ph = a.h - 9;
+  const max = Math.max(1, ...cols.map(c => c.max ?? c.v));
+  cols.forEach((c, i) => {
+    const x = a.x + i * (cw + gap), hh = c.v === null ? 0 : Math.max(c.v ? 0.8 : 0, c.v / (c.max ?? max) * ph);
+    doc.setFillColor(...C.line); doc.rect(x, a.y + 3, cw, ph - 0, 'F');
+    if (hh) { doc.setFillColor(...rgb(c.color)); doc.rect(x, a.y + 3 + ph - hh, cw, hh, 'F'); }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...C.ink);
+    doc.text(c.label2 ?? String(c.v ?? '-'), x + cw / 2, a.y + 1.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); doc.setTextColor(...C.muted);
+    doc.text(clean(c.label), x + cw / 2, a.y + 3 + ph + 3.8, { align: 'center' });
+  });
+}
+
+function barList(ctx, a, rows) {
+  const { doc } = ctx;
+  if (!rows.length) { doc.setFontSize(8); doc.setTextColor(...C.muted); doc.text('Nenhuma pendência em aberto.', a.x, a.y + 6); return; }
+  const lw = 30, rh = Math.min(6.5, a.h / rows.length), max = Math.max(1, ...rows.map(r => r.n));
+  rows.slice(0, Math.floor(a.h / rh)).forEach((r, i) => {
+    const y = a.y + i * rh + 3;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.2); doc.setTextColor(...C.ink);
+    doc.text(clean(r.label).slice(0, 18), a.x, y + 1.2);
+    const bw = (a.w - lw - 8) * r.n / max;
+    doc.setFillColor(...C.line); doc.rect(a.x + lw, y - 1.2, a.w - lw - 8, 3, 'F');
+    doc.setFillColor(...C.accent); doc.rect(a.x + lw, y - 1.2, bw, 3, 'F');
+    doc.setFont('helvetica', 'bold'); doc.text(String(r.n), a.x + a.w, y + 1.2, { align: 'right' });
+  });
+}
+
+function charts(ctx, id, ym, items) {
+  const { M, W } = ctx;
+  const gap = 6, pw = (W - 2 * M - gap) / 2, ph = 52;
+  ensure(ctx, ph + 4);
+  let y = ctx.y;
+  const isCur = ym === today().slice(0, 7);
+  const a1 = panel(ctx, M, y, pw, ph, 'Evolução no mês', isCur ? '% concluído dia a dia, até hoje' : '% concluído dia a dia');
+  lineChart(ctx, a1, dailyPct(items, ym, today()), ym);
+  const months = Array.from({ length: 6 }, (_, i) => ymAdd(ym, i - 5));
+  const a2 = panel(ctx, M + pw + gap, y, pw, ph, 'Últimos 6 meses', '% concluído em cada mês');
+  colChart(ctx, a2, months.map(m => {
+    const l = monthItems(id, m); const s = l.length ? monthStats(l) : null;
+    return { v: s ? s.pct : null, max: 100, label2: s ? `${s.pct}%` : '-', label: MONTHS_SHORT[Number(m.slice(5)) - 1], color: m === ym ? '#C8864B' : '#D9C3AC' };
+  }));
+  ctx.y = y + ph + 5;
+  if (ctx.version === 'client') return;
+
+  ensure(ctx, ph + 4); y = ctx.y;
+  const pend = state.items.filter(i => i.client_id === id && isPendencia(i));
+  const people = {};
+  for (const i of pend) { const k = i.assignee_id || '-'; people[k] = (people[k] || 0) + 1; }
+  const a3 = panel(ctx, M, y, pw, ph, 'Pendências por responsável', 'Em aberto, sem contar não iniciados');
+  barList(ctx, a3, Object.entries(people).sort((p, q) => q[1] - p[1]).map(([k, n]) => ({ label: person(k)?.name || 'Sem responsável', n })));
+  const AGE = [['0-2 dias', n => n <= 2, '#E8D2BC'], ['3-7 dias', n => n >= 3 && n <= 7, '#D2A57A'], ['8-14 dias', n => n >= 8 && n <= 14, '#B0703E'], ['15+ dias', n => n >= 15, '#7A4320']];
+  const a4 = panel(ctx, M + pw + gap, y, pw, ph, 'Há quanto tempo estão abertas', 'Pendências em aberto por idade');
+  colChart(ctx, a4, AGE.map(([label, t, color]) => ({ label, color, v: pend.filter(i => t(daysOpen(i))).length })));
+  ctx.y = y + ph + 6;
 }
 
 /* ---------- Visão geral de todos os clientes ---------- */

@@ -1,7 +1,7 @@
 import { esc, currentYM, ymLabel } from '../util.js';
 import { activeClients, client, monthItems } from '../store.js';
 import { monthStats } from '../model.js';
-import { ICON, openSheet, closeSheet, toast } from '../ui.js';
+import { ICON, openSheet, closeSheet, toast, clientBadge } from '../ui.js';
 import { generatePDF, shareFile, loadJsPDF } from '../report-pdf.js';
 import { whatsappText } from '../report-text.js';
 
@@ -12,7 +12,7 @@ const ids = (scope) => scope === 'all' ? activeClients().map(c => c.id) : [scope
 export function renderRelatorios() {
   vs.ym ||= currentYM();
   const list = ids(vs.scope).filter(id => client(id));
-  const preview = list.map(id => { const c = client(id); const st = monthStats(monthItems(id, vs.ym)); return `<div class="list-row"><span class="client-badge" style="--c:${c.color};width:30px;height:30px;font-size:13px">${esc(c.name[0])}</span><span class="grow">${esc(c.name)}</span><span class="muted small">${st.total ? `${st.pct}% · ${st.open} em aberto${st.overdue ? ` · <span style="color:var(--danger)">${st.overdue} atrasadas</span>` : ''}` : 'mês não iniciado'}</span></div>`; }).join('');
+  const preview = list.map(id => { const c = client(id); const st = monthStats(monthItems(id, vs.ym)); return `<div class="list-row">${clientBadge(c, 30)}<span class="grow">${esc(c.name)}</span><span class="muted small">${st.total ? `${st.pct}% · ${st.open} em aberto${st.overdue ? ` · <span style="color:var(--danger)">${st.overdue} atrasadas</span>` : ''}` : 'mês não iniciado'}</span></div>`; }).join('');
   return `<div class="container">
     <div class="page-head"><div><h1>Relatórios</h1><div class="sub">PDF com cara de dashboard ou texto pronto para o WhatsApp</div></div></div>
     <div class="card pad">

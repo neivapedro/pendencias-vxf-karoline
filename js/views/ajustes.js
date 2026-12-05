@@ -4,7 +4,7 @@ import {
   state, isAdmin, updateProfile, addPerson, removeAllowed, addClient, updateClient, client, template, setSetting,
   restoreItem, purgeItem, exportBackup, importBackupDemo, demoSwitchUser, demoReset, auth, waitingDays, person, uniqueInitials,
 } from '../store.js';
-import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty } from '../ui.js';
+import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, clientBadge, imageToDataURL } from '../ui.js';
 import { enablePush, pushPermission, isIOS, isStandalone } from '../push.js';
 import { CONFIG } from '../config.js';
 
@@ -148,7 +148,7 @@ function clientes() {
   return `<div class="container">${back('Clientes', 'Uma aba por conta de Instagram')}
     <button class="btn primary block" data-cadd>${ICON.plus} Novo cliente</button>
     <div class="spacer"></div>
-    <div class="card list">${list.map(c => row(`<span class="client-badge" style="--c:${c.color}">${esc(c.name[0])}</span><span class="grow"><b>${esc(c.name)}</b>${c.archived ? '<div class="muted small">Arquivado</div>' : ''}</span><button class="btn sm" data-cedit="${c.id}">Editar</button>`)).join('') || row('<span class="muted">Nenhum cliente ainda.</span>')}</div>
+    <div class="card list">${list.map(c => row(`${clientBadge(c, 40)}<span class="grow"><b>${esc(c.name)}</b>${c.archived ? '<div class="muted small">Arquivado</div>' : ''}</span><button class="btn sm" data-cedit="${c.id}">Editar</button>`)).join('') || row('<span class="muted">Nenhum cliente ainda.</span>')}</div>
   </div>`;
 }
 function mountClientes(root) {
@@ -159,7 +159,13 @@ function editClient(id) {
   const c = id ? client(id) : null;
   const used = new Set(state.clients.map(x => x.color));
   let color = c?.color || CLIENT_COLORS.find(x => !used.has(x)) || CLIENT_COLORS[0];
+  let logo = c?.logo || null;
   openSheet(() => `<div class="sheet-head"><h2 class="grow">${c ? 'Editar cliente' : 'Novo cliente'}</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <div class="row" style="gap:14px;margin:6px 0 4px">
+      <div data-logo-prev>${logo ? `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">` : `<span class="client-badge" style="--c:${color};width:64px;height:64px;border-radius:18px;font-size:26px">${esc((c?.name || '?')[0])}</span>`}</div>
+      <div class="grow"><b>Foto ou logo da conta</b><div class="muted small">Aparece nos cartões, no painel e no PDF</div>
+        <div class="row" style="margin-top:8px"><label class="btn sm">Escolher imagem<input type="file" accept="image/*" hidden data-logo></label>${logo ? '<button class="btn sm danger" data-logo-rm>Remover</button>' : ''}</div></div>
+    </div>
     <label class="field"><span>Nome da conta</span><input class="input" data-n value="${esc(c?.name || '')}" placeholder="Ex.: Bookworm"></label>
     <div class="field"><span>Cor do cliente (calendário, abas e PDF)</span><div class="chips" style="flex-wrap:wrap">${CLIENT_COLORS.map(x => `<button class="chip ${x === color ? 'on' : ''}" data-c="${x}"><i style="background:${x};width:14px;height:14px"></i></button>`).join('')}</div></div>
     ${c ? `<label class="list-row card" style="margin:12px 0"><span class="grow"><b>Arquivado</b><div class="muted small">Some das listas, mas o histórico fica guardado</div></span><span class="switch"><input type="checkbox" data-a ${c.archived ? 'checked' : ''}><span></span></span></label>` : ''}
@@ -167,10 +173,14 @@ function editClient(id) {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;
       el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); });
+      el.querySelector('[data-logo]').onchange = async (e) => {
+        try { logo = await imageToDataURL(e.target.files[0]); el.querySelector('[data-logo-prev]').innerHTML = `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">`; } catch { toast('Não foi possível ler a imagem'); }
+      };
+      el.querySelector('[data-logo-rm]')?.addEventListener('click', () => { logo = null; el.querySelector('[data-logo-prev]').innerHTML = ''; });
       el.querySelector('[data-s]').onclick = async () => {
         const name = el.querySelector('[data-n]').value.trim(); if (!name) return toast('Informe o nome');
-        if (c) await updateClient(c.id, { name, color, archived: !!el.querySelector('[data-a]')?.checked });
-        else await addClient({ name, color });
+        if (c) await updateClient(c.id, { name, color, logo, archived: !!el.querySelector('[data-a]')?.checked });
+        else await addClient({ name, color, logo });
         closeSheet(); toast('Salvo');
       };
     },

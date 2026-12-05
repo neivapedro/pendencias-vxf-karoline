@@ -1,6 +1,6 @@
 // Folhas de ação: detalhe do item, status rápido, nova pendência, notificações, busca.
 import { esc, fmtDateTime, fmtDMY, currentYM, ymLabel, ymName, norm, today } from './util.js';
-import { STATUS, STATUS_ORDER, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
+import { STATUS, STATUS_ORDER, statusIcon, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
 import {
   state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment,
   deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays,
@@ -9,7 +9,7 @@ import { ICON, avatar, statusDot, openSheet, closeSheet, toast, confirmSheet, hl
 
 const statusOptions = (cur) => `<div class="status-grid">${STATUS_ORDER.map(k => {
   const s = STATUS[k];
-  return `<button class="status-opt ${cur === k ? 'on' : ''}" style="--sc:${s.color}" data-set-status="${k}"><span class="st ${k}" style="--sc:${s.color}"></span>${s.label}</button>`;
+  return `<button class="status-opt ${cur === k ? 'on' : ''}" style="--sc:${s.color}" data-set-status="${k}"><span class="st ${k}" style="--sc:${s.color}">${statusIcon(k, 12)}</span>${s.label}</button>`;
 }).join('')}</div>`;
 
 const peoplePick = (cur, attr = 'data-set-assignee') => `<div class="people-pick">

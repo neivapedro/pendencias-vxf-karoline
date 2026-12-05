@@ -1,11 +1,12 @@
 import { esc, currentYM, ymLabel, ymAdd, ymName } from '../util.js';
 import { isOpen, dueState, clientHealth, monthStats, sectionTitle, sectionNum, STATUS, isInfo, isPendencia } from '../model.js';
 import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient } from '../store.js';
-import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet } from '../ui.js';
+import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge } from '../ui.js';
 import { quickAdd } from '../sheets.js';
 import { openReport } from './relatorios.js';
 import { openImport } from '../importer.js';
 import { renderPainel, mountPainel } from './painel.js';
+import { renderQuadro, mountQuadro } from './quadro.js';
 
 const vs = { filter: 'all', collapsed: {}, tab: 'lista' };
 
@@ -17,9 +18,9 @@ export function renderCliente(id, ym) {
   const open = state.items.filter(i => i.client_id === id && isOpen(i));
   const h = clientHealth(open, waitingDays());
 
-  const head = `<div class="client-head">
+  const head = `<div class="client-head band" style="--c:${c.color}">
       <a class="icon-btn" href="#/clientes" aria-label="Voltar">${ICON.back}</a>
-      <div class="client-badge" style="--c:${c.color}">${esc(c.name[0])}</div>
+      ${clientBadge(c, 44)}
       <div class="grow"><h1 class="ellipsis">${esc(c.name)}</h1></div>${healthBadge(h)}
     </div>
     <div class="row wrap" style="justify-content:space-between;margin:10px 0">
@@ -38,9 +39,10 @@ export function renderCliente(id, ym) {
       </div></div>`;
   }
 
-  const tabs = `<div class="row" style="justify-content:space-between;margin-top:4px"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">📊 Painel</button></div>
+  const tabs = `<div class="row" style="justify-content:space-between;margin-top:4px"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'quadro' ? 'on' : ''}" data-tab="quadro">Quadro</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">📊 Painel</button></div>
     ${vs.tab === 'painel' ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>` : ''}</div>`;
   if (vs.tab === 'painel') return `<div class="container">${head}${tabs}${renderPainel(id, ym)}</div>`;
+  if (vs.tab === 'quadro') return `<div class="container wide">${head}${tabs}${renderQuadro(id, ym)}</div>`;
 
   const st = monthStats(items);
   const kpis = `<div class="kpis">
@@ -102,6 +104,7 @@ export function mountCliente(root, id, ym) {
   ym ||= currentYM();
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { vs.tab = b.dataset.tab; window.dispatchEvent(new Event('rerender')); });
   if (vs.tab === 'painel') mountPainel(root);
+  if (vs.tab === 'quadro') mountQuadro(root);
   root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = `#/cliente/${id}/${b.dataset.go}`; });
   root.querySelector('[data-start]')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await createMonth(id, ym); toast(`${ymLabel(ym)} iniciado`); });
   root.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {

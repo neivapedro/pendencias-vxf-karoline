@@ -11,6 +11,18 @@ export const STATUS = {
 };
 export const STATUS_ORDER = ['ok', 'prod', 'aprov', 'pend', 'cli', 'nao'];
 
+// Ícone de cada status (não depender só da cor) e cor do ícone sobre o fundo colorido
+export const STATUS_ICON = {
+  ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  prod: '<path d="M7 3h10M7 21h10M8 3c0 4.5 8 5 8 9s-8 4.5-8 9M16 3c0 4.5-8 5-8 9s8 4.5 8 9"/>',
+  aprov: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  pend: '<path d="M12 6v8M12 18.5v.01"/>',
+  cli: '<path d="M9 6v12M15 6v12"/>',
+  nao: '',
+};
+export const STATUS_INK = { ok: '#FFFFFF', prod: '#3B2A00', aprov: '#FFFFFF', pend: '#FFFFFF', cli: '#FFFFFF', nao: '#A8A29E' };
+export const statusIcon = (k, size = 14) => STATUS_ICON[k] ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${STATUS_INK[k]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STATUS_ICON[k]}</svg>` : '';
+
 // Cores dos clientes (não se confundem com as cores de status)
 export const CLIENT_COLORS = ['#C8864B', '#A855F7', '#14B8A6', '#EC4899', '#84CC16', '#06B6D4', '#F43F5E', '#8B5CF6', '#D97706', '#0EA5E9'];
 // Cores das pessoas (bolinhas)
@@ -155,3 +167,21 @@ export const NOTIF_TYPES = {
 };
 
 export { addDays, parseDate };
+
+// % concluído acumulado dia a dia no mês (para a minitendência dos cartões)
+export function dailyPct(items, ym, todayStr) {
+  const tracked = items.filter(i => !i.deleted_at && i.kind !== 'info' && i.status && !i.carried_to);
+  if (!tracked.length) return [];
+  const [y, m] = ym.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  const end = todayStr.slice(0, 7) === ym ? Number(todayStr.slice(8)) : last;
+  const start = `${ym}-01`;
+  const out = [];
+  for (let d = 1; d <= end; d++) {
+    const ds = `${ym}-${String(d).padStart(2, '0')}`;
+    const total = tracked.filter(i => { const c = isoToDate(i.created_at); return (c < start ? start : c) <= ds; }).length;
+    const done = tracked.filter(i => i.status === 'ok' && i.completed_at && isoToDate(i.completed_at) <= ds).length;
+    out.push(total ? Math.round(done / total * 100) : 0);
+  }
+  return out;
+}

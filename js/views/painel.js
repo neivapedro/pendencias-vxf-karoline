@@ -2,7 +2,7 @@
 import { esc, ymLabel, ymAdd, ymName, isoToDate, today, toDateStr, diffDays, fmtDM, MONTHS_SHORT } from '../util.js';
 import { STATUS, isInfo, isOpen, isPendencia, dueState, daysOpen, monthStats, sectionTitle, sectionNum } from '../model.js';
 import { state, client, template, monthItems, person, waitingDays } from '../store.js';
-import { empty } from '../ui.js';
+import { empty, statusChip } from '../ui.js';
 
 const ORDER = ['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'];
 // Texto dentro de um bloco colorido: branco ou quase preto conforme a luminância
@@ -27,7 +27,7 @@ function delta(cur, prev, { goodUp = true, unit = '', digits = 0 } = {}) {
 }
 const prevYmOf = { current: '' };
 
-function card(title, sub, body, data, cls = '') {
+function card(title, sub, body, data, cls = 'b-half') {
   return `<section class="card chart ${cls}">
     <header class="chart-h"><div><h3>${title}</h3>${sub ? `<div class="chart-sub">${sub}</div>` : ''}</div></header>
     ${body}
@@ -52,7 +52,7 @@ export function renderPainel(clientId, ym) {
   const isCurrent = ym === today().slice(0, 7);
 
   /* ---------- Hero + indicadores ---------- */
-  const hero = `<section class="card chart hero-card">
+  const hero = `<section class="card chart hero-card bento-hero">
     <div class="hero-row">
       <div>
         <div class="chart-sub">Concluído em ${ymLabel(ym)}</div>
@@ -77,12 +77,12 @@ export function renderPainel(clientId, ym) {
   const seg = `<div class="seg" role="img" aria-label="Distribuição por status: ${ORDER.map(k => `${STATUS[k].label} ${st.by[k]}`).join(', ')}">
     ${ORDER.filter(k => st.by[k]).map(k => { const p = st.by[k] / total * 100; return `<span tabindex="0" style="flex:${st.by[k]};background:${STATUS[k].color};color:${INK[k]}" data-tip="${tip(`${STATUS[k].emoji} ${STATUS[k].label}\n${st.by[k]} itens · ${Math.round(p)}%`)}">${p >= 12 ? `${Math.round(p)}%` : ''}</span>`; }).join('')}
   </div>
-  <div class="lgd">${ORDER.filter(k => st.by[k]).map(k => `<span><i style="background:${STATUS[k].color}"></i>${STATUS[k].label} <b>${st.by[k]}</b></span>`).join('')}</div>`;
+  <div class="lgd">${ORDER.filter(k => st.by[k]).map(k => `<span class="row" style="gap:5px">${statusChip(k, 14)}${STATUS[k].label} <b>${st.by[k]}</b></span>`).join('')}</div>`;
   const statusCard = card('Status dos itens', `${total} itens acompanhados no mês`, seg, table(['Status', 'Itens', '%'], ORDER.map(k => [`${STATUS[k].emoji} ${STATUS[k].label}`, st.by[k], `${pct(st.by[k], total)}%`])));
 
   /* ---------- Evolução no mês (burn-up) ---------- */
   const burn = burnUp(items, ym, isCurrent);
-  const burnCard = card('Evolução no mês', 'Itens concluídos acumulados, dia a dia, e o total do mês', burn.html, table(['Dia', 'Concluídos', 'Total'], burn.rows.filter((r, i) => i % 3 === 0 || i === burn.rows.length - 1).map(r => [fmtDM(r.d), r.done, r.total])), 'wide');
+  const burnCard = card('Evolução no mês', 'Itens concluídos acumulados, dia a dia, e o total do mês', burn.html, table(['Dia', 'Concluídos', 'Total'], burn.rows.filter((r, i) => i % 3 === 0 || i === burn.rows.length - 1).map(r => [fmtDM(r.d), r.done, r.total])), 'b-full');
 
   /* ---------- Andamento por seção ---------- */
   const hidden = new Set(c.hidden_sections || []);
@@ -97,7 +97,7 @@ export function renderPainel(clientId, ym) {
       <div class="hbar-lbl"><span class="sec-num">${sectionNum(r.s.n)}</span><span class="ellipsis">${esc(sectionTitle(r.s, ym))}</span></div>
       <div class="hbar-track"><div class="hbar stack" style="width:${r.n / maxN * 100}%">${ORDER.filter(k => r.by[k]).map(k => `<span tabindex="0" style="flex:${r.by[k]};background:${STATUS[k].color}" data-tip="${tip(`${sectionTitle(r.s, ym)}\n${STATUS[k].emoji} ${STATUS[k].label}: ${r.by[k]}`)}"></span>`).join('')}</div><b class="hbar-val">${r.done}/${r.n}</b></div>
     </div>`).join('')}</div>`;
-  const secCard = card('Andamento por seção', 'Concluídos / total em cada seção', secHtml, table(['Seção', ...ORDER.map(k => STATUS[k].emoji), 'Total'], secRows.map(r => [`${sectionNum(r.s.n)} ${esc(sectionTitle(r.s, ym))}`, ...ORDER.map(k => r.by[k]), r.n])), 'wide');
+  const secCard = card('Andamento por seção', 'Concluídos / total em cada seção', secHtml, table(['Seção', ...ORDER.map(k => STATUS[k].emoji), 'Total'], secRows.map(r => [`${sectionNum(r.s.n)} ${esc(sectionTitle(r.s, ym))}`, ...ORDER.map(k => r.by[k]), r.n])), 'b-full');
 
   /* ---------- Pendências por responsável ---------- */
   const people = {};
@@ -132,7 +132,7 @@ export function renderPainel(clientId, ym) {
   const attHtml = attention.length ? `<div class="att">${attention.map(i => `<button class="att-row" data-open-item="${i.id}"><i style="background:${STATUS[i.status].color}"></i><span class="grow ellipsis">${esc(i.title)}</span><span class="tag ${dueState(i) === 'overdue' ? 'overdue' : 'wait'}">${dueState(i) === 'overdue' ? `atrasado ${-diffDays(i.due_date, today())}d` : `cliente ${daysOpen(i)}d`}</span></button>`).join('')}</div>` : `<div class="muted small">Nada atrasado nem parado com o cliente. ✨</div>`;
   const attCard = card('Atenção agora', 'Atrasadas e paradas com o cliente', attHtml);
 
-  return `<div class="dash">${hero}${tiles}<div class="dash-grid">${statusCard}${attCard}${burnCard}${secCard}${pCard}${aCard}${hCard}</div></div>`;
+  return `<div class="dash bento">${hero}${tiles}${statusCard}${attCard}${burnCard}${secCard}${pCard}${aCard}${hCard.replace('chart b-half', 'chart b-full')}</div>`;
 }
 
 function tile(label, value, sub, cls = '') {

@@ -1,7 +1,7 @@
 // Estado do app + persistência (modo demonstração local ou Supabase) + ações com Log.
 import { CONFIG, DEMO } from './config.js';
 import { uid, nowISO, today, fmtDMY, addDays, diffDays, isoToDate } from './util.js';
-import { STATUS, DEFAULT_SETTINGS, DEFAULT_TEMPLATE, buildMonthItems, isOpen, sectionTitle, initialsOf, PERSON_COLORS } from './model.js';
+import { STATUS, DEFAULT_SETTINGS, DEFAULT_TEMPLATE, buildMonthItems, isOpen, sectionTitle, initialsOf, PERSON_COLORS, monthStats } from './model.js';
 import { seedDemo } from './seed.js';
 
 const TABLES = ['profiles', 'clients', 'items', 'comments', 'logs', 'notifications', 'settings', 'allowed_emails'];
@@ -252,8 +252,13 @@ export async function updateItem(id, patch) {
     full.status_since = now;
   }
   const before = { ...it };
+  const pctBefore = 'status' in patch ? monthStats(monthItems(it.client_id, it.ym)).pct : null;
+  if ('status' in patch) { state.lastPop = id; setTimeout(() => { if (state.lastPop === id) state.lastPop = null; }, 900); }
   Object.assign(it, full);
   emit();
+  if (pctBefore !== null && pctBefore < 100 && monthStats(monthItems(it.client_id, it.ym)).pct === 100) {
+    window.dispatchEvent(new CustomEvent('month-complete', { detail: { client: client(it.client_id)?.name, ym: it.ym } }));
+  }
   await backend().update('items', [id], full);
   await writeLogs(changes.map(([f, o, n]) => ({ ...ctx(it), action: 'alterou', field: FIELD_LABEL[f] || f, old_value: fmtField(f, o), new_value: fmtField(f, n) })));
   await itemRules(before, it);
@@ -346,9 +351,9 @@ export async function createMonth(clientId, ym, { carry = true } = {}) {
 }
 
 /* ---------------- Clientes ---------------- */
-export async function addClient({ name, color }) {
+export async function addClient({ name, color, logo = null }) {
   if (!isAdmin()) return;
-  const c = { id: uid(), name: name.trim(), color, hidden_sections: [], archived: false, created_at: nowISO() };
+  const c = { id: uid(), name: name.trim(), color, logo, hidden_sections: [], archived: false, created_at: nowISO() };
   state.clients.push(c); emit();
   await backend().insert('clients', [c]);
   await writeLogs([{ client_id: c.id, item_id: null, ym: null, section: null, item_title: null, action: 'cadastrou o cliente', field: null, old_value: null, new_value: c.name }]);
@@ -359,7 +364,7 @@ export async function updateClient(id, patch) {
   const c = client(id); if (!c) return;
   Object.assign(c, patch); emit();
   await backend().update('clients', [id], patch);
-  await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).join(', '), old_value: null, new_value: c.name }]);
+  await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).filter(k => k !== 'logo' || patch.logo !== c.logo).map(k => ({ name: 'nome', color: 'cor', logo: 'logo', archived: 'arquivado', hidden_sections: 'seções' }[k] || k)).join(', '), old_value: null, new_value: c.name }]);
 }
 
 /* ---------------- Pessoas ---------------- */

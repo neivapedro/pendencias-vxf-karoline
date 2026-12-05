@@ -42,6 +42,8 @@ create table if not exists public.gp_clients (
   created_at timestamptz not null default now()
 );
 
+alter table public.gp_clients add column if not exists logo text;
+
 create table if not exists public.gp_items (
   id uuid primary key default gen_random_uuid(),
   client_id uuid not null references public.gp_clients on delete cascade,
