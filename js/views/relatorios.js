@@ -1,0 +1,91 @@
+import { esc, currentYM, ymLabel } from '../util.js';
+import { activeClients, client, monthItems } from '../store.js';
+import { monthStats } from '../model.js';
+import { ICON, openSheet, closeSheet, toast } from '../ui.js';
+import { generatePDF, shareFile, loadJsPDF } from '../report-pdf.js';
+import { whatsappText } from '../report-text.js';
+
+const vs = { scope: 'all', ym: null, version: 'full' };
+
+const ids = (scope) => scope === 'all' ? activeClients().map(c => c.id) : [scope];
+
+export function renderRelatorios() {
+  vs.ym ||= currentYM();
+  const list = ids(vs.scope).filter(id => client(id));
+  const preview = list.map(id => { const c = client(id); const st = monthStats(monthItems(id, vs.ym)); return `<div class="list-row"><span class="client-badge" style="--c:${c.color};width:30px;height:30px;font-size:13px">${esc(c.name[0])}</span><span class="grow">${esc(c.name)}</span><span class="muted small">${st.total ? `${st.pct}% · ${st.open} em aberto${st.overdue ? ` · <span style="color:var(--danger)">${st.overdue} atrasadas</span>` : ''}` : 'mês não iniciado'}</span></div>`; }).join('');
+  return `<div class="container">
+    <div class="page-head"><div><h1>Relatórios</h1><div class="sub">PDF com cara de dashboard ou texto pronto para o WhatsApp</div></div></div>
+    <div class="card pad">
+      <label class="field"><span>Clientes</span><select class="input" data-r="scope"><option value="all">Todos os clientes</option>${activeClients().map(c => `<option value="${c.id}" ${vs.scope === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="field"><span>Mês</span><input type="month" class="input" data-r="ym" value="${vs.ym}"></label>
+      <div class="field"><span>Versão</span><div class="grid2">
+        <button class="status-opt ${vs.version === 'full' ? 'on' : ''}" style="--sc:var(--accent)" data-v="full"><div><b>Completa</b><div class="muted small">Tudo: responsáveis, prazos, observações e atrasos</div></div></button>
+        <button class="status-opt ${vs.version === 'client' ? 'on' : ''}" style="--sc:var(--accent)" data-v="client"><div><b>Para o cliente</b><div class="muted small">Visual limpo: entregue, em andamento e o que depende dele</div></div></button>
+      </div></div>
+      <div class="grid2" style="margin-top:14px">
+        <button class="btn primary block" data-pdf>${ICON.pdf} Gerar PDF</button>
+        <button class="btn block" data-txt>${ICON.whats} Texto WhatsApp</button>
+      </div>
+    </div>
+    <div class="section-title">Incluído no relatório · ${ymLabel(vs.ym)}</div>
+    <div class="card list">${preview || '<div class="list-row muted">Nenhum cliente.</div>'}</div>
+  </div>`;
+}
+
+export function mountRelatorios(root) {
+  loadJsPDF().catch(() => {});
+  const rr = () => window.dispatchEvent(new Event('rerender'));
+  root.querySelectorAll('[data-r]').forEach(s => s.onchange = () => { vs[s.dataset.r] = s.value || currentYM(); rr(); });
+  root.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vs.version = b.dataset.v; rr(); });
+  root.querySelector('[data-pdf]').onclick = (e) => runPDF(ids(vs.scope), vs.ym, vs.version, e.currentTarget);
+  root.querySelector('[data-txt]').onclick = () => showText(ids(vs.scope), vs.ym, vs.version);
+}
+
+async function runPDF(clientIds, ym, version, btn) {
+  if (!clientIds.length) return toast('Nenhum cliente para o relatório');
+  const old = btn?.innerHTML;
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try {
+    const { blob, filename } = await generatePDF({ clientIds, ym, version });
+    const r = await shareFile(blob, filename, 'Relatório de pendências');
+    if (r === 'downloaded') toast('PDF baixado');
+  } catch (e) { console.error(e); toast('Não foi possível gerar o PDF'); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = old; } }
+}
+
+function showText(clientIds, ym, version) {
+  const text = whatsappText({ clientIds, ym, version });
+  openSheet(() => `<div class="sheet-head"><h2 class="grow">Texto para WhatsApp</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <textarea class="input" style="min-height:46vh;font-size:13px;font-family:ui-monospace,Menlo,monospace" data-t>${esc(text)}</textarea>
+    <div class="grid2" style="margin-top:12px"><button class="btn block" data-copy>${ICON.copy} Copiar</button><button class="btn primary block" data-share>${ICON.share} Compartilhar</button></div>`, {
+    onMount: (el) => {
+      el.querySelector('[data-close]').onclick = closeSheet;
+      const t = () => el.querySelector('[data-t]').value;
+      el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(t()); toast('Texto copiado'); } catch { el.querySelector('[data-t]').select(); document.execCommand('copy'); toast('Texto copiado'); } };
+      el.querySelector('[data-share]').onclick = async () => {
+        if (navigator.share) { try { await navigator.share({ text: t() }); } catch {} }
+        else window.open('https://wa.me/?text=' + encodeURIComponent(t()), '_blank');
+      };
+    },
+  });
+}
+
+// Atalho usado na tela do cliente
+export function openReport({ clientId, ym, mode }) {
+  if (mode === 'pdf') loadJsPDF().catch(() => {});
+  let version = 'full';
+  openSheet(() => `<div class="sheet-head"><div class="grow"><h2>${mode === 'pdf' ? 'Relatório em PDF' : 'Texto para WhatsApp'}</h2><div class="muted small">${esc(client(clientId)?.name)} · ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <div class="grid2">
+      <button class="status-opt ${version === 'full' ? 'on' : ''}" style="--sc:var(--accent)" data-v="full"><div><b>Completa</b><div class="muted small">Uso interno / Victor</div></div></button>
+      <button class="status-opt" style="--sc:var(--accent)" data-v="client"><div><b>Para o cliente</b><div class="muted small">Visual limpo</div></div></button>
+    </div>`, {
+    onMount: (el) => {
+      el.querySelector('[data-close]').onclick = closeSheet;
+      el.querySelectorAll('[data-v]').forEach(b => b.onclick = async () => {
+        version = b.dataset.v;
+        if (mode === 'pdf') { b.textContent = 'Gerando…'; await runPDF([clientId], ym, version); closeSheet(); }
+        else showText([clientId], ym, version);
+      });
+    },
+  });
+}

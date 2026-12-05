@@ -75,7 +75,10 @@ const remote = {
     const { error } = await sb.from('settings').upsert({ key, value }, { onConflict: 'key' });
     if (error) throw error;
   },
+  subscribed: false,
   subscribe() {
+    if (this.subscribed) return;
+    this.subscribed = true;
     sb.channel('radar-all')
       .on('postgres_changes', { event: '*', schema: 'public' }, (p) => {
         const table = p.table;

@@ -1,4 +1,4 @@
-# Radar — Especificação do App de Acompanhamento de Projetos
+# Gestão - Pendências — Especificação do App de Acompanhamento de Projetos
 
 App de gestão de pendências da agência (contas de Instagram), substituindo o controle feito hoje por WhatsApp.
 
@@ -100,7 +100,7 @@ Importar texto do WhatsApp · Lixeira (30 dias) · Cópia de segurança · Tema 
 
 ## 10. Identidade
 
-Nome: **Radar**. Paleta marrom com visual de dashboard:
+Nome: **Gestão - Pendências**. Paleta marrom com visual de dashboard:
 
 | Uso | Escuro (principal) | Claro |
 |---|---|---|
