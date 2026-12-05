@@ -1,0 +1,430 @@
+// Estado do app + persistência (modo demonstração local ou Supabase) + ações com Log.
+import { CONFIG, DEMO } from './config.js';
+import { uid, nowISO, today, fmtDMY, addDays, diffDays, isoToDate } from './util.js';
+import { STATUS, DEFAULT_SETTINGS, DEFAULT_TEMPLATE, buildMonthItems, isOpen, sectionTitle, initialsOf, PERSON_COLORS } from './model.js';
+import { seedDemo } from './seed.js';
+
+const TABLES = ['profiles', 'clients', 'items', 'comments', 'logs', 'notifications', 'settings', 'allowed_emails'];
+
+export const state = {
+  me: null, profiles: [], clients: [], items: [], comments: [], logs: [], notifications: [], allowed_emails: [],
+  settings: { ...DEFAULT_SETTINGS }, demo: DEMO, ready: false,
+};
+
+const listeners = new Set();
+export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+let raf = null;
+export const emit = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = null; listeners.forEach(fn => fn()); }); };
+
+/* ---------------- Backend local (modo demonstração) ---------------- */
+const LS_KEY = 'radar-db-v1';
+const local = {
+  db: null,
+  load() {
+    try { this.db = JSON.parse(localStorage.getItem(LS_KEY)); } catch { this.db = null; }
+    if (!this.db) { this.db = seedDemo(); this.save(); }
+    for (const t of TABLES) this.db[t] ||= [];
+    return this.db;
+  },
+  save() { localStorage.setItem(LS_KEY, JSON.stringify(this.db)); },
+  async insert(table, rows) { this.db[table].push(...rows.map(r => ({ ...r }))); this.save(); },
+  async update(table, ids, patch) { for (const r of this.db[table]) if (ids.includes(r.id)) Object.assign(r, patch); this.save(); },
+  async remove(table, ids) { this.db[table] = this.db[table].filter(r => !ids.includes(r.id)); this.save(); },
+  async upsertSetting(key, value) {
+    const s = this.db.settings.find(x => x.key === key);
+    if (s) s.value = value; else this.db.settings.push({ id: key, key, value });
+    this.save();
+  },
+  reset() { localStorage.removeItem(LS_KEY); },
+};
+
+// Sincroniza abas abertas no mesmo aparelho (modo demo)
+window.addEventListener('storage', (e) => {
+  if (!DEMO || e.key !== LS_KEY) return;
+  local.load(); hydrate(local.db); emit();
+});
+
+/* ---------------- Backend Supabase ---------------- */
+export let sb = null;
+const remote = {
+  async fetchAll(table) {
+    const out = []; const size = 1000;
+    for (let from = 0; ; from += size) {
+      const { data, error } = await sb.from(table).select('*').range(from, from + size - 1);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < size) break;
+    }
+    return out;
+  },
+  async insert(table, rows) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await sb.from(table).insert(rows.slice(i, i + 500));
+      if (error) throw error;
+    }
+  },
+  async update(table, ids, patch) {
+    const { error } = await sb.from(table).update(patch).in('id', ids);
+    if (error) throw error;
+  },
+  async remove(table, ids) {
+    const { error } = await sb.from(table).delete().in('id', ids);
+    if (error) throw error;
+  },
+  async upsertSetting(key, value) {
+    const { error } = await sb.from('settings').upsert({ key, value }, { onConflict: 'key' });
+    if (error) throw error;
+  },
+  subscribe() {
+    sb.channel('radar-all')
+      .on('postgres_changes', { event: '*', schema: 'public' }, (p) => {
+        const table = p.table;
+        if (table === 'settings') { if (p.new?.key) state.settings[p.new.key] = p.new.value; emit(); return; }
+        if (!state[table]) return;
+        if (p.eventType === 'DELETE') state[table] = state[table].filter(r => r.id !== p.old.id);
+        else {
+          const i = state[table].findIndex(r => r.id === p.new.id);
+          if (i >= 0) state[table][i] = { ...state[table][i], ...p.new }; else state[table].push(p.new);
+          if (table === 'profiles' && p.new.id === state.me?.id) state.me = { ...state.me, ...p.new };
+        }
+        emit();
+      })
+      .subscribe();
+  },
+};
+
+const backend = () => DEMO ? local : remote;
+
+function hydrate(db) {
+  for (const t of TABLES) if (t !== 'settings') state[t] = (db[t] || []).map(r => ({ ...r }));
+  state.settings = { ...DEFAULT_SETTINGS };
+  for (const s of db.settings || []) state.settings[s.key] = s.value;
+  if (!Array.isArray(state.settings.template) || !state.settings.template.length) state.settings.template = DEFAULT_TEMPLATE;
+}
+
+/* ---------------- Inicialização e autenticação ---------------- */
+export async function init() {
+  if (DEMO) {
+    local.load();
+    hydrate(local.db);
+    const meId = localStorage.getItem('radar-demo-me') || state.profiles.find(p => p.is_admin)?.id;
+    state.me = state.profiles.find(p => p.id === meId) || state.profiles[0];
+    state.ready = true;
+    autoPurge();
+    return { ok: true };
+  }
+  sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return { ok: false, reason: 'login' };
+  return loadRemote(session.user);
+}
+
+export async function loadRemote(user) {
+  const db = {};
+  for (const t of TABLES) {
+    try { db[t] = await remote.fetchAll(t); } catch (e) { console.warn('Falha ao carregar', t, e); db[t] = []; }
+  }
+  hydrate(db);
+  state.me = state.profiles.find(p => p.id === user.id) || null;
+  if (!state.me) return { ok: false, reason: 'not_allowed' };
+  if (state.me.active === false) return { ok: false, reason: 'inactive' };
+  state.ready = true;
+  remote.subscribe();
+  autoPurge();
+  return { ok: true };
+}
+
+export const auth = {
+  signIn: (email, password) => sb.auth.signInWithPassword({ email, password }),
+  signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }),
+  reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }),
+  updatePassword: (password) => sb.auth.updateUser({ password }),
+  signOut: () => sb.auth.signOut(),
+  onEvent: (fn) => sb.auth.onAuthStateChange(fn),
+};
+
+export function demoSwitchUser(id) {
+  localStorage.setItem('radar-demo-me', id);
+  state.me = state.profiles.find(p => p.id === id);
+  emit();
+}
+export function demoReset() { local.reset(); localStorage.removeItem('radar-demo-me'); location.reload(); }
+
+/* ---------------- Consultas ---------------- */
+export const isAdmin = () => !!state.me?.is_admin;
+export const person = (id) => state.profiles.find(p => p.id === id);
+export const client = (id) => state.clients.find(c => c.id === id);
+export const activeClients = () => state.clients.filter(c => !c.archived).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+export const item = (id) => state.items.find(i => i.id === id);
+export const template = () => state.settings.template || DEFAULT_TEMPLATE;
+export const sectionDef = (n) => template().find(s => s.n === n) || DEFAULT_TEMPLATE.find(s => s.n === n);
+export const waitingDays = () => Number(state.settings.waiting_days ?? 2);
+export const liveItems = () => state.items.filter(i => !i.deleted_at);
+export const monthItems = (clientId, ym) => state.items.filter(i => i.client_id === clientId && i.ym === ym && !i.deleted_at);
+export const clientMonths = (clientId) => [...new Set(state.items.filter(i => i.client_id === clientId && !i.deleted_at).map(i => i.ym))].sort();
+export const itemComments = (id) => state.comments.filter(c => c.item_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+export const itemLogs = (id) => state.logs.filter(l => l.item_id === id).sort((a, b) => b.at.localeCompare(a.at));
+export const myNotifications = () => state.notifications.filter(n => n.user_id === state.me?.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+export const unreadCount = () => myNotifications().filter(n => !n.read).length;
+
+/* ---------------- Log ---------------- */
+const FIELD_LABEL = { status: 'Status', title: 'Título', due_date: 'Prazo', no_due: 'Sem prazo', assignee_id: 'Responsável', notes: 'Observações', record_date: 'Gravação', post_date: 'Postagem', value: 'Valor', link: 'Link' };
+
+export function fmtField(field, v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (field === 'status') return STATUS[v] ? `${STATUS[v].emoji} ${STATUS[v].label}` : v;
+  if (/_date$/.test(field)) return fmtDMY(v);
+  if (field === 'assignee_id') return person(v)?.name || '—';
+  if (field === 'no_due') return v ? 'sim' : 'não';
+  const s = String(v);
+  return s.length > 80 ? s.slice(0, 80) + '…' : s;
+}
+
+async function writeLogs(entries) {
+  const rows = entries.map(e => ({ id: uid(), at: nowISO(), user_id: state.me.id, ...e }));
+  state.logs.push(...rows);
+  emit();
+  await backend().insert('logs', rows);
+}
+
+const ctx = (it) => ({ client_id: it.client_id, item_id: it.id, ym: it.ym, section: it.section, item_title: it.title });
+
+/* ---------------- Notificações ---------------- */
+export async function notify(userIds, n) {
+  const ids = [...new Set(userIds)].filter(id => id && id !== state.me.id);
+  const rows = ids.filter(id => {
+    const p = person(id); return p && p.active !== false && (p.prefs?.[n.kind] !== false);
+  }).map(id => ({ id: uid(), user_id: id, created_at: nowISO(), read: false, actor_id: state.me.id, ...n }));
+  if (!rows.length) return;
+  state.notifications.push(...rows);
+  emit();
+  await backend().insert('notifications', rows);
+}
+const admins = () => state.profiles.filter(p => p.is_admin && p.active !== false).map(p => p.id);
+
+export async function markAllRead() {
+  const ids = myNotifications().filter(n => !n.read).map(n => n.id);
+  if (!ids.length) return;
+  state.notifications.forEach(n => { if (ids.includes(n.id)) n.read = true; });
+  emit();
+  await backend().update('notifications', ids, { read: true });
+}
+
+/* ---------------- Itens ---------------- */
+export async function addItem(data) {
+  const now = nowISO();
+  const sameSec = state.items.filter(i => i.client_id === data.client_id && i.ym === data.ym && i.section === data.section);
+  const it = {
+    id: uid(), kind: 'etapa', status: 'nao', position: sameSec.reduce((m, i) => Math.max(m, i.position || 0), 0) + 1,
+    created_by: state.me.id, created_at: now, updated_by: state.me.id, updated_at: now, ...data,
+  };
+  if (it.status === 'ok') it.completed_at = now;
+  state.items.push(it);
+  emit();
+  await backend().insert('items', [it]);
+  await writeLogs([{ ...ctx(it), action: 'criou', field: null, old_value: null, new_value: it.status ? fmtField('status', it.status) : null }]);
+  if (it.assignee_id) await notifyAssigned(it);
+  return it;
+}
+
+export async function updateItem(id, patch) {
+  const it = item(id); if (!it) return;
+  const changes = [];
+  for (const [k, v] of Object.entries(patch)) {
+    const old = it[k] ?? null, nv = v ?? null;
+    if (old !== nv && !(old === '' && nv === null) && !(old === null && nv === '')) changes.push([k, old, nv]);
+  }
+  if (!changes.length) return;
+  const now = nowISO();
+  const full = { ...patch, updated_by: state.me.id, updated_at: now };
+  if ('status' in patch) {
+    if (patch.status === 'ok' && it.status !== 'ok') full.completed_at = now;
+    if (patch.status !== 'ok' && it.status === 'ok') full.completed_at = null;
+    full.status_since = now;
+  }
+  const before = { ...it };
+  Object.assign(it, full);
+  emit();
+  await backend().update('items', [id], full);
+  await writeLogs(changes.map(([f, o, n]) => ({ ...ctx(it), action: 'alterou', field: FIELD_LABEL[f] || f, old_value: fmtField(f, o), new_value: fmtField(f, n) })));
+  await itemRules(before, it);
+}
+
+async function notifyAssigned(it) {
+  const c = client(it.client_id);
+  await notify([it.assignee_id], { kind: 'assigned', title: `${c?.name}: novo item para você`, body: `"${it.title}" (${sectionTitle(sectionDef(it.section), it.ym)})`, item_id: it.id, client_id: it.client_id });
+}
+
+async function itemRules(before, it) {
+  const c = client(it.client_id);
+  const sec = sectionTitle(sectionDef(it.section), it.ym);
+  if (before.assignee_id !== it.assignee_id && it.assignee_id) await notifyAssigned(it);
+  if (before.status !== it.status && it.status === 'aprov') {
+    await notify(admins(), { kind: 'approval', title: `${c?.name}: item para aprovação`, body: `"${it.title}" (${sec}) foi para 🟠 Aguardando aprovação`, item_id: it.id, client_id: it.client_id });
+  }
+  if (before.status !== 'ok' && it.status === 'ok' && it.kind === 'etapa') {
+    const next = state.items
+      .filter(i => i.client_id === it.client_id && i.ym === it.ym && i.section === it.section && i.kind === 'etapa' && !i.deleted_at && i.status !== 'ok' && (i.position || 0) > (it.position || 0))
+      .sort((a, b) => a.position - b.position)[0];
+    if (next) {
+      await notify(next.assignee_id ? [next.assignee_id] : admins(), { kind: 'next_step', title: `${c?.name}: próxima etapa liberada`, body: `"${it.title}" foi concluída. Agora: "${next.title}" (${sec})`, item_id: next.id, client_id: it.client_id });
+    }
+  }
+}
+
+export async function deleteItem(id) {
+  if (!isAdmin()) return;
+  const it = item(id); if (!it) return;
+  const patch = { deleted_at: nowISO(), deleted_by: state.me.id };
+  Object.assign(it, patch); emit();
+  await backend().update('items', [id], patch);
+  await writeLogs([{ ...ctx(it), action: 'excluiu', field: null, old_value: null, new_value: 'enviado para a lixeira' }]);
+}
+export async function restoreItem(id) {
+  if (!isAdmin()) return;
+  const it = item(id); if (!it) return;
+  Object.assign(it, { deleted_at: null, deleted_by: null }); emit();
+  await backend().update('items', [id], { deleted_at: null, deleted_by: null });
+  await writeLogs([{ ...ctx(it), action: 'restaurou', field: null, old_value: null, new_value: 'restaurado da lixeira' }]);
+}
+export async function purgeItem(id) {
+  if (!isAdmin()) return;
+  const it = item(id); if (!it) return;
+  state.items = state.items.filter(i => i.id !== id); emit();
+  await backend().remove('items', [id]);
+  await writeLogs([{ ...ctx(it), action: 'excluiu', field: null, old_value: null, new_value: 'excluído definitivamente' }]);
+}
+async function autoPurge() {
+  if (!isAdmin()) return;
+  const limit = addDays(today(), -30);
+  const old = state.items.filter(i => i.deleted_at && isoToDate(i.deleted_at) < limit).map(i => i.id);
+  if (!old.length) return;
+  state.items = state.items.filter(i => !old.includes(i.id));
+  try { await backend().remove('items', old); } catch (e) { console.warn(e); }
+}
+
+/* ---------------- Comentários ---------------- */
+export async function addComment(itemId, body) {
+  const it = item(itemId); if (!it || !body.trim()) return;
+  const cm = { id: uid(), item_id: itemId, client_id: it.client_id, author_id: state.me.id, body: body.trim(), created_at: nowISO() };
+  state.comments.push(cm); emit();
+  await backend().insert('comments', [cm]);
+  await writeLogs([{ ...ctx(it), action: 'comentou', field: null, old_value: null, new_value: cm.body.length > 120 ? cm.body.slice(0, 120) + '…' : cm.body }]);
+  // Menções: @Nome ou @Iniciais
+  const mentioned = state.profiles.filter(p => {
+    const first = p.name.split(/\s+/)[0];
+    return new RegExp(`@(${escapeRe(first)}|${escapeRe(p.initials || '')})\\b`, 'i').test(cm.body);
+  }).map(p => p.id);
+  const c = client(it.client_id);
+  if (mentioned.length) await notify(mentioned, { kind: 'mention', title: `${state.me.name.split(' ')[0]} mencionou você`, body: `${c?.name} · "${it.title}": ${cm.body.slice(0, 140)}`, item_id: it.id, client_id: it.client_id });
+}
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') || '\\b\\B';
+
+/* ---------------- Mês ---------------- */
+export async function createMonth(clientId, ym, { carry = true } = {}) {
+  const c = client(clientId);
+  const prevYm = state.items.filter(i => i.client_id === clientId && i.ym < ym && !i.deleted_at).map(i => i.ym).sort().pop();
+  const carryFrom = carry && prevYm ? state.items.filter(i => i.client_id === clientId && i.ym === prevYm && isOpen(i) && i.status !== 'nao') : [];
+  const items = buildMonthItems({ client: c, ym, template: template(), userId: state.me.id, carryFrom });
+  state.items.push(...items);
+  const carriedIds = carryFrom.map(i => i.id);
+  state.items.forEach(i => { if (carriedIds.includes(i.id)) i.carried_to = ym; });
+  emit();
+  await backend().insert('items', items);
+  if (carriedIds.length) await backend().update('items', carriedIds, { carried_to: ym });
+  await writeLogs([{ client_id: clientId, item_id: null, ym, section: null, item_title: null, action: 'iniciou o mês', field: null, old_value: null, new_value: carriedIds.length ? `${carriedIds.length} pendência(s) vieram do mês anterior` : 'mês criado a partir do modelo' }]);
+  return items;
+}
+
+/* ---------------- Clientes ---------------- */
+export async function addClient({ name, color }) {
+  if (!isAdmin()) return;
+  const c = { id: uid(), name: name.trim(), color, hidden_sections: [], archived: false, created_at: nowISO() };
+  state.clients.push(c); emit();
+  await backend().insert('clients', [c]);
+  await writeLogs([{ client_id: c.id, item_id: null, ym: null, section: null, item_title: null, action: 'cadastrou o cliente', field: null, old_value: null, new_value: c.name }]);
+  return c;
+}
+export async function updateClient(id, patch) {
+  if (!isAdmin()) return;
+  const c = client(id); if (!c) return;
+  Object.assign(c, patch); emit();
+  await backend().update('clients', [id], patch);
+  await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).join(', '), old_value: null, new_value: c.name }]);
+}
+
+/* ---------------- Pessoas ---------------- */
+export async function addPerson({ name, email, is_admin = false }) {
+  if (!isAdmin()) return;
+  const color = PERSON_COLORS[state.profiles.length % PERSON_COLORS.length];
+  const initials = uniqueInitials(name);
+  if (DEMO) {
+    const p = { id: uid(), name, email, initials, color, is_admin, active: true, prefs: {}, created_at: nowISO() };
+    state.profiles.push(p); emit();
+    await local.insert('profiles', [p]);
+  } else {
+    const row = { id: uid(), email: email.trim().toLowerCase(), name, initials, color, is_admin, created_at: nowISO() };
+    state.allowed_emails.push(row); emit();
+    await remote.insert('allowed_emails', [row]);
+  }
+  await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'liberou acesso', field: null, old_value: null, new_value: `${name} (${email})` }]);
+}
+export function uniqueInitials(name, exceptId) {
+  let ini = initialsOf(name);
+  const taken = new Set([...state.profiles, ...state.allowed_emails].filter(p => p.id !== exceptId).map(p => p.initials));
+  if (!taken.has(ini)) return ini;
+  const first = name.trim()[0].toUpperCase();
+  for (const ch of name.replace(/\s/g, '').slice(1).toUpperCase()) { if (!taken.has(first + ch)) return first + ch; }
+  return ini;
+}
+export async function updateProfile(id, patch) {
+  if (id !== state.me.id && !isAdmin()) return;
+  const p = person(id); if (!p) return;
+  Object.assign(p, patch);
+  if (id === state.me.id) state.me = p;
+  emit();
+  await backend().update('profiles', [id], patch);
+  if ('active' in patch || 'is_admin' in patch) {
+    await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'alterou acesso', field: null, old_value: null, new_value: `${p.name}: ${patch.active === false ? 'acesso removido' : patch.active === true ? 'acesso reativado' : patch.is_admin ? 'administradora' : 'acesso padrão'}` }]);
+  }
+}
+export async function removeAllowed(id) {
+  if (!isAdmin()) return;
+  state.allowed_emails = state.allowed_emails.filter(a => a.id !== id); emit();
+  await remote.remove('allowed_emails', [id]);
+}
+
+/* ---------------- Configurações ---------------- */
+export async function setSetting(key, value, label) {
+  if (!isAdmin()) return;
+  state.settings[key] = value; emit();
+  await backend().upsertSetting(key, value);
+  await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'alterou configuração', field: label || key, old_value: null, new_value: typeof value === 'object' ? 'atualizado' : String(value) }]);
+}
+
+/* ---------------- Importação em lote ---------------- */
+export async function importItems(rows, clientId, ym) {
+  const now = nowISO();
+  const items = rows.map((r, i) => ({
+    id: uid(), client_id: clientId, ym, position: 500 + i, created_by: state.me.id, created_at: now, updated_by: state.me.id, updated_at: now,
+    completed_at: r.status === 'ok' ? now : null, ...r,
+  }));
+  state.items.push(...items); emit();
+  await backend().insert('items', items);
+  await writeLogs([{ client_id: clientId, item_id: null, ym, section: null, item_title: null, action: 'importou do WhatsApp', field: null, old_value: null, new_value: `${items.length} item(ns)` }]);
+}
+
+/* ---------------- Cópia de segurança ---------------- */
+export function exportBackup() {
+  const data = { app: 'radar', version: 1, exported_at: nowISO() };
+  for (const t of ['profiles', 'clients', 'items', 'comments', 'logs', 'allowed_emails']) data[t] = state[t];
+  data.settings = Object.entries(state.settings).map(([key, value]) => ({ key, value }));
+  return data;
+}
+export async function importBackupDemo(data) {
+  if (!DEMO) throw new Error('Restauração automática disponível só no modo demonstração.');
+  const db = {}; for (const t of TABLES) db[t] = data[t] || [];
+  local.db = db; local.save(); hydrate(db); emit();
+}
+
+export { DEMO, diffDays };

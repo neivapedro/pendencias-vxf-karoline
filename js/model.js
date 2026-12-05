@@ -1,0 +1,157 @@
+// Regras do negócio: status, modelo das 16 seções, mês, prazos, saúde.
+import { uid, nowISO, today, diffDays, parseDate, toDateStr, ymName, ymAdd, isoToDate, addDays } from './util.js';
+
+export const STATUS = {
+  ok:    { key: 'ok',    emoji: '🟢', label: 'Concluído',             short: 'Concluído',      color: '#22C55E' },
+  prod:  { key: 'prod',  emoji: '🟡', label: 'Em produção',           short: 'Produção',       color: '#EAB308' },
+  aprov: { key: 'aprov', emoji: '🟠', label: 'Aguardando aprovação',  short: 'Aprovação',      color: '#F97316' },
+  pend:  { key: 'pend',  emoji: '🔴', label: 'Pendente',              short: 'Pendente',       color: '#EF4444' },
+  cli:   { key: 'cli',   emoji: '🔵', label: 'Aguardando cliente',    short: 'Cliente',        color: '#3B82F6' },
+  nao:   { key: 'nao',   emoji: '⚪', label: 'Não iniciado',          short: 'Não iniciado',   color: '#A8A29E' },
+};
+export const STATUS_ORDER = ['ok', 'prod', 'aprov', 'pend', 'cli', 'nao'];
+
+// Cores dos clientes (não se confundem com as cores de status)
+export const CLIENT_COLORS = ['#C8864B', '#A855F7', '#14B8A6', '#EC4899', '#84CC16', '#06B6D4', '#F43F5E', '#8B5CF6', '#D97706', '#0EA5E9'];
+// Cores das pessoas (bolinhas)
+export const PERSON_COLORS = ['#C8864B', '#6366F1', '#10B981', '#E11D48', '#0891B2', '#CA8A04', '#9333EA', '#059669'];
+
+// Tipos de seção: etapas | lista | periodos | campos | cliente
+// Itens do modelo: string = etapa com status; objeto {t, input} = campo de informação
+export const DEFAULT_TEMPLATE = [
+  { n: 1,  title: 'Planejamento de {mes}', type: 'etapas', items: ['Planejamento de feed', 'Planejamento de stories', 'Revisão da gerência', 'Aprovação do cliente', 'Ajustes solicitados'] },
+  { n: 2,  title: 'Captação de conteúdo', type: 'etapas', items: ['Captação de {mes}', { t: 'Data da captação', input: 'date' }, 'Definição dos conteúdos', 'Alinhamento com os profissionais'] },
+  { n: 3,  title: 'Roteiros', type: 'etapas', items: ['Roteiros de Reels', 'Roteiros de tráfego'] },
+  { n: 4,  title: 'Canva — Feed', type: 'etapas', items: ['Criação das artes', 'Revisão ortográfica', 'Revisão da gerência', 'Envio ao cliente', 'Aprovação do cliente', 'Ajustes pendentes'] },
+  { n: 5,  title: 'Canva — Stories', type: 'etapas', items: ['Criação das artes', 'Revisão ortográfica', 'Revisão da gerência', 'Envio ao cliente', 'Aprovação do cliente', 'Ajustes pendentes'] },
+  { n: 6,  title: 'Feed — Conteúdos a gravar', type: 'lista', items: [] },
+  { n: 7,  title: 'Feed — Vídeos em edição', type: 'lista', items: [] },
+  { n: 8,  title: 'Feed — Vídeos em aprovação', type: 'etapas', items: ['Vídeos aguardando revisão da gerência', 'Vídeos aguardando aprovação do cliente', 'Vídeos aguardando ajustes'] },
+  { n: 9,  title: 'Feed — Postagens', type: 'etapas', items: ['Legendas pendentes', 'Capas de Reels pendentes', 'Postagens atrasadas'] },
+  { n: 10, title: 'Stories', type: 'periodos', items: [] },
+  { n: 11, title: 'Demandas extras para incluir', type: 'lista', items: [] },
+  { n: 12, title: 'Tráfego pago', type: 'etapas', items: [{ t: 'Anúncios ativos', input: 'number' }, 'Campanhas previstas para {mes}', 'Criativos pendentes', 'Criativos em edição', 'Criativos em aprovação', 'Roteiros de anúncios', 'Pendências com o gestor de tráfego'] },
+  { n: 13, title: 'Pendências com o cliente', type: 'cliente', items: ['Materiais', 'Informações', 'Aprovações', 'Retornos'] },
+  { n: 14, title: 'Relatório de métricas', type: 'etapas', items: ['Relatório de {mesAnterior}', 'Análise de resultados', 'Envio ao cliente', 'Reunião de apresentação'] },
+  { n: 15, title: 'Reuniões e alinhamentos', type: 'campos', items: [{ t: 'Última reunião', input: 'date' }, { t: 'Próxima reunião', input: 'date' }, { t: 'Solicitações do cliente', input: 'text' }] },
+  { n: 16, title: 'Outras pendências', type: 'lista', items: [] },
+];
+
+export const fillMonth = (s, ym) => s.replace('{mes}', ymName(ym)).replace('{mesAnterior}', ymName(ymAdd(ym, -1)));
+export const sectionTitle = (sec, ym) => fillMonth(sec.title, ym);
+export const sectionNum = (n) => String(n).padStart(2, '0');
+
+// Períodos semanais dos Stories (segunda a domingo, cortando no mês)
+export function storyPeriods(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  const out = [];
+  let start = 1;
+  for (let d = 1; d <= last; d++) {
+    const wd = new Date(y, m - 1, d).getDay(); // 0 = domingo
+    if (wd === 0 || d === last) {
+      const s = toDateStr(new Date(y, m - 1, start)), e = toDateStr(new Date(y, m - 1, d));
+      out.push({ start: s, end: e });
+      start = d + 1;
+    }
+  }
+  return out;
+}
+
+export const isInfo = (it) => it.kind === 'info';
+export const isLive = (it) => !it.deleted_at;
+export const isOpen = (it) => isLive(it) && !isInfo(it) && it.status && it.status !== 'ok' && !it.carried_to;
+export const isPendencia = (it) => isOpen(it) && it.status !== 'nao';
+
+export const daysOpen = (it) => Math.max(0, diffDays(today(), isoToDate(it.created_at)));
+
+// Estado do prazo: overdue | today | soon | ok | none
+export function dueState(it) {
+  if (!it.due_date || !isOpen(it)) return 'none';
+  const n = diffDays(it.due_date, today());
+  if (n < 0) return 'overdue';
+  if (n === 0) return 'today';
+  if (n <= 2) return 'soon';
+  return 'ok';
+}
+
+export const waitingAlert = (it, threshold) => isOpen(it) && it.status === 'cli' && daysOpen(it) >= threshold;
+
+// Cria os itens de um mês a partir do modelo
+export function buildMonthItems({ client, ym, template, userId, carryFrom = [] }) {
+  const items = [];
+  const now = nowISO();
+  const hidden = new Set(client.hidden_sections || []);
+  for (const sec of template) {
+    if (hidden.has(sec.n)) continue;
+    let pos = 0;
+    const base = { client_id: client.id, ym, section: sec.n, created_by: userId, created_at: now, updated_by: userId, updated_at: now };
+    if (sec.type === 'periodos') {
+      for (const p of storyPeriods(ym)) {
+        items.push({ ...base, id: uid(), kind: 'periodo', title: `${p.start.slice(8, 10)}/${p.start.slice(5, 7)} a ${p.end.slice(8, 10)}/${p.end.slice(5, 7)}`, status: 'nao', period_start: p.start, period_end: p.end, position: pos++ });
+      }
+      continue;
+    }
+    for (const t of sec.items) {
+      if (typeof t === 'string') items.push({ ...base, id: uid(), kind: 'etapa', title: fillMonth(t, ym), status: 'nao', position: pos++ });
+      else items.push({ ...base, id: uid(), kind: 'info', title: fillMonth(t.t, ym), input_type: t.input, value: '', status: null, position: pos++ });
+    }
+  }
+  // Pendências abertas do mês anterior
+  for (const old of carryFrom) {
+    items.push({ ...old, id: uid(), ym, carried_from: old.ym, carried_to: null, position: 1000 + (old.position || 0), updated_at: now, updated_by: userId });
+  }
+  return items;
+}
+
+// Saúde do cliente: red | yellow | green
+export function clientHealth(items, threshold) {
+  let red = false, yellow = false;
+  for (const it of items) {
+    if (!isOpen(it)) continue;
+    const d = dueState(it);
+    if (d === 'overdue') red = true;
+    else if (d === 'today' || d === 'soon' || waitingAlert(it, threshold)) yellow = true;
+  }
+  return red ? 'red' : yellow ? 'yellow' : 'green';
+}
+
+export function countByStatus(items) {
+  const c = { ok: 0, prod: 0, aprov: 0, pend: 0, cli: 0, nao: 0 };
+  for (const it of items) if (isLive(it) && !isInfo(it) && it.status && !it.carried_to) c[it.status]++;
+  return c;
+}
+
+export function monthStats(items) {
+  const live = items.filter(it => isLive(it) && !isInfo(it) && it.status);
+  const by = countByStatus(live);
+  const carriedOut = live.filter(it => it.carried_to).length;
+  const carriedIn = live.filter(it => it.carried_from).length;
+  const done = live.filter(it => it.status === 'ok' && !it.carried_to);
+  const overdue = live.filter(it => dueState(it) === 'overdue').length;
+  const times = done.filter(it => it.completed_at).map(it => Math.max(0, diffDays(isoToDate(it.completed_at), isoToDate(it.created_at))));
+  const avg = times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
+  const total = live.filter(it => !it.carried_to).length;
+  return { total, by, done: done.length, open: total - done.length, overdue, carriedOut, carriedIn, avg, pct: total ? Math.round(done.length / total * 100) : 0 };
+}
+
+export const initialsOf = (name) => {
+  const p = String(name || '?').trim().split(/\s+/);
+  return ((p[0]?.[0] || '?') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+};
+
+export const DEFAULT_SETTINGS = {
+  waiting_days: 2,
+  template: DEFAULT_TEMPLATE,
+};
+
+export const NOTIF_TYPES = {
+  next_step: 'Próxima etapa liberada',
+  approval: 'Item foi para aprovação',
+  due: 'Prazos (véspera, dia e atraso)',
+  waiting: 'Aguardando cliente há X dias',
+  mention: 'Menções com @',
+  assigned: 'Quando me atribuem um item',
+};
+
+export { addDays, parseDate };
