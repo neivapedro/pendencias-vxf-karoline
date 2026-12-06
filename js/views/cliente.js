@@ -1,6 +1,6 @@
 import { esc, currentYM, ymLabel, ymAdd, ymName } from '../util.js';
 import { isOpen, dueState, clientHealth, monthStats, sectionTitle, sectionNum, STATUS, isInfo, isPendencia } from '../model.js';
-import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient, clientSections, secNum, sectionDef, addClientSection, removeClientSection, restoreClientSection } from '../store.js';
+import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient, clientSections, secNum, sectionDef, addClientSection, removeClientSection, restoreClientSection, moveClientSection } from '../store.js';
 import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge, confirmSheet, statusChip } from '../ui.js';
 import { quickAdd } from '../sheets.js';
 import { openReport } from './relatorios.js';
@@ -99,8 +99,8 @@ export function renderCliente(id, ym) {
   }).join('');
 
   const addTopic = isAdmin() && vs.filter === 'all' ? `<button class="btn block add-topic" data-add-topic>${ICON.plus} Adicionar tópico</button>
-    <p class="faint small" style="text-align:center;margin:8px 0 0">Para excluir um tópico deste cliente, deslize o título dele para a esquerda (ou segure o dedo sobre ele).</p>` : '';
-  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('filter', 'Nada com este filtro', 'Toque em "Tudo" para ver todos os tópicos.')}${addTopic}</div>`;
+    <p class="faint small" style="text-align:center;margin:8px 0 0">Para mudar a posição de um tópico, segure o dedo sobre o título e arraste. Para excluir, deslize o título para a esquerda.</p>` : '';
+  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections ? `<div data-secs data-can-reorder="${isAdmin() && vs.filter === 'all' ? 1 : 0}">${sections}</div>` : ''}${sections ? '' : empty('filter', 'Nada com este filtro', 'Toque em "Tudo" para ver todos os tópicos.')}${addTopic}</div>`;
 }
 
 export function mountCliente(root, id, ym) {
@@ -124,6 +124,14 @@ export function mountCliente(root, id, ym) {
   root.querySelector('[data-add-topic]')?.addEventListener('click', () => addTopicSheet(id));
   root.querySelectorAll('[data-sec-swipe]').forEach(h => h.addEventListener('swipe-left', () => confirmRemoveTopic(id, Number(h.dataset.secSwipe))));
   root.querySelectorAll('[data-sec-swipe]').forEach(h => h.addEventListener('contextmenu', (e) => e.preventDefault()));
+  root.querySelector('[data-secs]')?.addEventListener('reorder', async (e) => {
+    const { n, before } = e.detail;
+    try {
+      await moveClientSection(id, n, before);
+      const s = clientSections(id).find(x => x.n === n);
+      if (s) toast(`${sectionTitle(s, ym)} agora é o ${s.num}`);
+    } catch (err) { console.error(err); toast('Não foi possível mudar a posição: ' + (err?.message || err), { type: 'err', ms: 6000 }); }
+  });
 }
 
 export function confirmRemoveTopic(id, n) {

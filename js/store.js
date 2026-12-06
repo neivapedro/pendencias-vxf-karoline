@@ -504,6 +504,19 @@ export async function addClientSection(clientId, { title, afterN = null }) {
   await updateClient(clientId, { extra_sections: [...(c.extra_sections || []), sec], section_order: [...order, ...hiddenOrder] });
   return sec;
 }
+// Muda a posição de um tópico só deste cliente (beforeN = tópico que fica logo depois; null = vai para o fim)
+export async function moveClientSection(clientId, n, beforeN = null) {
+  if (!isAdmin()) return;
+  const c = client(clientId); if (!c) return;
+  const order = clientSections(c).map(s => s.n);
+  if (!order.includes(n) || n === beforeN) return;
+  const hiddenOrder = (c.section_order || []).filter(x => !order.includes(x));
+  const rest = order.filter(x => x !== n);
+  const at = beforeN === null ? rest.length : rest.indexOf(beforeN);
+  rest.splice(at < 0 ? rest.length : at, 0, n);
+  if (rest.join() === order.join()) return;
+  await updateClient(clientId, { section_order: [...rest, ...hiddenOrder] });
+}
 export async function removeClientSection(clientId, n) {
   if (!isAdmin()) return;
   const c = client(clientId); if (!c) return;

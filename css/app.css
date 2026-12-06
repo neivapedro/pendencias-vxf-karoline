@@ -875,3 +875,13 @@ input[type="month"].input::-webkit-date-and-time-value, input[type="date"].input
 .list-row[data-prow] .grow { min-width: 0; flex: 1 1 0; }
 .list-row[data-prow] .grow .muted.small { overflow-wrap: anywhere; }
 .p-actions { flex-basis: 100%; display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Arrastar tópicos (segurar o título e mover) */
+[data-secs].reordering .sec-body { display: none; }
+[data-secs].reordering .sec-chev { opacity: 0; }
+[data-secs].reordering .card.sec { transition: transform .18s ease; }
+[data-secs].reordering .card.sec.dragging {
+  transition: box-shadow .15s; position: relative; z-index: 20;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .28); border-color: var(--accent);
+}
+[data-secs].reordering .card.sec.dragging .sec-head { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }

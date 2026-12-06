@@ -93,6 +93,8 @@ function renderView() {
   if (!view) return;
   const active = document.activeElement;
   if (active && view.contains(active) && /INPUT|TEXTAREA/.test(active.tagName) && active.type !== 'checkbox') { pending = true; return; }
+  // Enquanto um tópico está sendo arrastado, a tela não é redesenhada (senão ele cairia do dedo)
+  if (view.querySelector('[data-secs].reordering')) { window.__renderLater = true; return; }
   pending = false;
   const r = route();
   const key = location.hash;
