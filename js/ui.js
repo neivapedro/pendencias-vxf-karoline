@@ -30,13 +30,33 @@ export const ICON = {
   eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>'),
   close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
   send: svg('<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'),
+  chart: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  phone: svg('<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/>'),
+  film: svg('<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/>'),
+  camera: svg('<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H8l1.5-2.5h5L16 6h2.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/>'),
+  users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
+  inbox: svg('<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>'),
+  filter: svg('<path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/>'),
+  help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.2v.01"/>'),
+  mail: svg('<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>'),
+  lock: svg('<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
+  eyeOff: svg('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+  alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>'),
 };
+// Ícone pequeno embutido no texto
+export const ico = (name, size = 14) => (ICON[name] || '').replace('<svg', `<svg width="${size}" height="${size}" class="ico"`);
+// Vibração curta (toque) quando o aparelho permite
+export const haptic = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
 
 export const logoSVG = (size = 30) => `<svg class="brand-logo" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
   <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E0A46C"/><stop offset="1" stop-color="#9A5E28"/></linearGradient></defs>
   <rect width="64" height="64" rx="16" fill="#2A221D"/>
   <path d="M14 20h22M14 32h16M14 44h20" stroke="#5A4A3E" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="45" cy="20" r="5" fill="#22C55E"/><circle cx="45" cy="32" r="5" fill="#F97316"/><circle cx="45" cy="44" r="5" fill="url(#lg)"/>
+  <circle cx="45" cy="20" r="5" fill="#3E9E68"/><circle cx="45" cy="32" r="5" fill="#E2772F"/><circle cx="45" cy="44" r="5" fill="url(#lg)"/>
 </svg>`;
 
 /* ---------- Pessoas ---------- */
@@ -165,10 +185,14 @@ export function itemRow(it, { showClient = false, showSection = false } = {}) {
   const c = client(it.client_id);
   const sub = [];
   if (isInfo(it)) sub.push(infoValue(it));
-  if (it.record_date) sub.push(`<span>🎬 grava ${fmtDM(it.record_date)}</span>`);
-  if (it.post_date) sub.push(`<span>📲 posta ${fmtDM(it.post_date)}</span>`);
-  const due = dueTag(it); if (due) sub.push(due);
-  const age = ageTag(it); if (age) sub.push(age);
+  // Só a etiqueta mais urgente fica colorida; as outras ficam discretas
+  const rank = (t) => /tag overdue/.test(t) ? 4 : /tag today/.test(t) ? 3 : /tag wait/.test(t) ? 2 : /tag soon/.test(t) ? 1 : 0;
+  let due = dueTag(it), age = ageTag(it);
+  if (rank(due) && rank(age)) { if (rank(due) >= rank(age)) age = age.replace(/class="tag \w+"/, 'class="tag mute"'); else due = due.replace(/class="tag \w+"/, 'class="tag mute"'); }
+  if (due) sub.push(due);
+  if (age) sub.push(age);
+  if (it.record_date) sub.push(`<span class="meta-i">${ico('film', 13)}grava ${fmtDM(it.record_date)}</span>`);
+  if (it.post_date) sub.push(`<span class="meta-i">${ico('phone', 13)}posta ${fmtDM(it.post_date)}</span>`);
   if (it.carried_from) sub.push(`<span class="tag carry">veio de ${ymName(it.carried_from)}</span>`);
   if (it.carried_to) sub.push(`<span class="tag">passou para ${ymName(it.carried_to)}</span>`);
   if (it.notes && !showClient) sub.push(`<span class="ellipsis" style="max-width:100%">${esc(it.notes)}</span>`);
@@ -183,6 +207,9 @@ export function itemRow(it, { showClient = false, showSection = false } = {}) {
 
 export const statusChip = (k, size = 18) => `<span class="st mini ${k}" style="--sc:${STATUS[k].color}">${statusIcon(k, size * 0.6)}</span>`;
 
+// Valor do histórico: troca o emoji de status gravado no log pelo ícone do status
+export const logVal = (v) => { const m = /^(🟢|🟡|🟠|🔴|🔵|⚪) (.*)$/u.exec(v || ''); if (!m) return esc(v || ''); const k = Object.keys(STATUS).find(x => STATUS[x].emoji === m[1]); return `<span class="lv">${statusChip(k, 14)}${esc(m[2])}</span>`; };
+
 export function stackBar(counts) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
   return `<div class="stackbar">${['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'].map(k => counts[k] ? `<span style="width:${counts[k] / total * 100}%;background:${STATUS[k].color}"></span>` : '').join('')}</div>`;
@@ -194,17 +221,25 @@ export function legend(counts) {
 export const healthLabel = { green: 'Em dia', yellow: 'Atenção', red: 'Atrasos' };
 export const healthBadge = (h) => `<span class="health ${h}"><i></i>${healthLabel[h]}</span>`;
 
-export const empty = (emoji, text) => `<div class="empty"><div class="big">${emoji}</div>${text}</div>`;
+export const empty = (icon, title, text = '') => `<div class="empty"><div class="empty-ic">${ICON[icon] || ICON.inbox}</div><b>${title}</b>${text ? `<span>${text}</span>` : ''}</div>`;
 
 /* ---------- Toast e popover ---------- */
 let toastTimer;
-export function toast(msg, ms = 2400) {
-  document.querySelector('.toast')?.remove();
+const ERR_RE = /^(não |erro|ops|falha|preencha|informe|escreva|nenhum|este e-mail já)/i;
+// toast(msg) | toast(msg, ms) | toast(msg, { type: 'ok' | 'err' | 'info', status: 'ok', ms })
+export function toast(msg, opt = {}) {
+  if (typeof opt === 'number') opt = { ms: opt };
+  const ms = opt.ms || 2400;
+  const type = opt.type || (opt.status ? 'st' : ERR_RE.test(msg) ? 'err' : 'ok');
+  document.querySelectorAll('.toast').forEach(t => t.remove());
   const el = document.createElement('div');
-  el.className = 'toast'; el.textContent = msg;
+  el.className = `toast t-${type}`; el.setAttribute('role', 'status');
+  const icon = opt.status ? statusChip(opt.status, 20) : `<span class="toast-ic">${type === 'err' ? ICON.alert : type === 'info' ? ICON.info : ICON.check}</span>`;
+  el.innerHTML = `${icon}<span class="toast-t"></span>`;
+  el.querySelector('.toast-t').textContent = msg;
   document.body.appendChild(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.remove(), ms);
+  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, ms);
 }
 
 export function showPersonPop(btn) {
@@ -228,9 +263,13 @@ export function openSheet(render, { onMount, wide = false } = {}) {
   closeSheet();
   const bd = document.createElement('div');
   bd.className = 'sheet-backdrop';
-  bd.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" ${wide ? 'style="max-width:760px"' : ''}><div class="grip"></div><div class="sheet-content"></div></div>`;
+  bd.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" ${wide ? 'style="max-width:760px"' : ''}><div class="grip-zone" aria-hidden="true"><div class="grip"></div></div><div class="sheet-content"></div></div>`;
   document.body.appendChild(bd);
   document.body.style.overflow = 'hidden';
+  const view = document.getElementById('view');
+  if (view) view.style.transformOrigin = `50% ${window.scrollY + window.innerHeight / 2}px`;
+  document.body.classList.add('sheet-open');
+  dragToClose(bd);
   const content = bd.querySelector('.sheet-content');
   const sheet = { el: bd, content, render, onMount, refresh() {
     const active = document.activeElement;
@@ -247,8 +286,35 @@ export function openSheet(render, { onMount, wide = false } = {}) {
 }
 export function closeSheet() {
   if (!currentSheet) return;
-  currentSheet.el.remove(); currentSheet = null;
-  document.body.style.overflow = '';
+  const bd = currentSheet.el; currentSheet = null;
+  bd.classList.add('closing');
+  setTimeout(() => bd.remove(), 200);
+  setTimeout(() => { if (!currentSheet) { document.body.style.overflow = ''; document.body.classList.remove('sheet-open'); } }, 0);
+}
+// Puxar a folha para baixo pela alça (ou pelo topo, quando ela está no início) fecha a folha
+function dragToClose(bd) {
+  const sheet = bd.querySelector('.sheet');
+  let y0 = null, t0 = 0, dy = 0, id = null;
+  sheet.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && !e.target.closest('.grip-zone')) return;
+    if (!e.target.closest('.grip-zone') && (sheet.scrollTop > 0 || e.target.closest('input,textarea,select,button,a,[data-tip],.kboard,.chips,.import-preview'))) return;
+    y0 = e.clientY; t0 = Date.now(); dy = 0; id = e.pointerId;
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    if (y0 === null || e.pointerId !== id) return;
+    dy = Math.max(0, e.clientY - y0);
+    if (dy > 6) { sheet.classList.add('dragging'); sheet.style.transform = `translateY(${dy}px)`; bd.style.setProperty('--dim', String(Math.max(0, 1 - dy / 400))); }
+  });
+  const end = () => {
+    if (y0 === null) return;
+    const v = dy / Math.max(1, Date.now() - t0);
+    y0 = null; sheet.classList.remove('dragging');
+    if (dy > 110 || (dy > 40 && v > 0.6)) { sheet.style.transform = `translateY(${dy}px)`; if (currentSheet?.el === bd) closeSheet(); }
+    else { sheet.style.transform = ''; bd.style.removeProperty('--dim'); }
+  };
+  sheet.addEventListener('pointerup', end); sheet.addEventListener('pointercancel', end);
+  // No toque, impedir que a página role enquanto a folha é puxada
+  sheet.addEventListener('touchmove', (e) => { if (y0 !== null && dy > 6) e.preventDefault(); }, { passive: false });
 }
 export const activeSheet = () => currentSheet;
 
@@ -294,7 +360,7 @@ window.addEventListener('scroll', () => tipEl && (tipEl.style.display = 'none'),
 export function celebrate(text) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { toast(text); return; }
   const box = document.createElement('div'); box.className = 'confetti';
-  const colors = ['#22C55E', '#EAB308', '#F97316', '#3B82F6', '#C8864B', '#EC4899'];
+  const colors = ['#3E9E68', '#D9A21B', '#E2772F', '#3A82BE', '#C8864B', '#EC4899'];
   for (let i = 0; i < 90; i++) {
     const c = document.createElement('i');
     c.style.left = Math.random() * 100 + 'vw';

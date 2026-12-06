@@ -40,7 +40,7 @@ export function renderPainel(clientId, ym) {
   const c = client(clientId);
   const all = monthItems(clientId, ym);
   const items = tracked(all);
-  if (!items.length) return empty('📊', 'Sem dados neste mês ainda.');
+  if (!items.length) return empty('chart', 'Sem dados neste mês ainda', 'Os gráficos aparecem quando houver itens no mês.');
   prevYmOf.current = ymAdd(ym, -1);
   const st = monthStats(all);
   const prevAll = monthItems(clientId, ymAdd(ym, -1));

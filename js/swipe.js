@@ -1,7 +1,7 @@
 // Gestos nas linhas de item (toque): deslizar para a direita conclui, para a esquerda abre o status.
 import { item, updateItem } from './store.js';
 import { STATUS, isInfo } from './model.js';
-import { toast } from './ui.js';
+import { toast, haptic } from './ui.js';
 import { quickStatus } from './sheets.js';
 
 const LIMIT = 80;
@@ -59,7 +59,7 @@ export function initSwipe() {
     if (sec) { if (dx <= -LIMIT) el.dispatchEvent(new CustomEvent('swipe-left')); return; }
     if (dx >= LIMIT && it.status !== 'ok') {
       await updateItem(it.id, { status: 'ok' });
-      toast(`${STATUS.ok.emoji} Concluído: ${it.title}`);
+      haptic(18); toast(`Concluído: ${it.title}`, { status: 'ok' });
     } else if (dx <= -LIMIT) quickStatus(it.id);
   };
   document.addEventListener('touchend', end);

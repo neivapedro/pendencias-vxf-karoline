@@ -2,7 +2,7 @@
 import { esc, fmtDM } from '../util.js';
 import { STATUS, isInfo, sectionTitle, sectionNum } from '../model.js';
 import { monthItems, sectionDef, updateItem, secNum } from '../store.js';
-import { avatar, dueTag, ageTag, statusChip, toast } from '../ui.js';
+import { avatar, dueTag, ageTag, statusChip, toast, haptic, ico } from '../ui.js';
 
 const COLS = ['pend', 'nao', 'prod', 'aprov', 'cli', 'ok'];
 
@@ -19,7 +19,7 @@ export function renderQuadro(clientId, ym) {
 }
 
 function card(it) {
-  const sub = [dueTag(it), ageTag(it), it.post_date ? `<span>📲 ${fmtDM(it.post_date)}</span>` : '', it.carried_from ? '<span class="tag carry">mês anterior</span>' : ''].filter(Boolean).join('');
+  const sub = [dueTag(it), ageTag(it), it.post_date ? `<span class="meta-i">${ico('phone', 12)}${fmtDM(it.post_date)}</span>` : '', it.carried_from ? '<span class="tag carry">mês anterior</span>' : ''].filter(Boolean).join('');
   return `<article class="kcard" data-kid="${it.id}" data-open-item="${it.id}" tabindex="0">
     <div class="kcard-sec">${secNum(it.client_id, it.section)} · ${esc(sectionTitle(sectionDef(it.section), it.ym))}</div>
     <div class="kcard-t">${esc(it.title)}</div>
@@ -58,7 +58,7 @@ export function mountQuadro(root) {
     const to = over?.dataset.col, id = el.dataset.kid;
     if (to && to !== el.closest('.kcol').dataset.col) {
       await updateItem(id, { status: to });
-      toast(`${STATUS[to].emoji} ${STATUS[to].label}`);
+      haptic(15); toast(STATUS[to].label, { status: to });
     }
   };
 

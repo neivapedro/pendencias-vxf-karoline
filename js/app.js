@@ -1,8 +1,9 @@
 // Gestão - Pendências — inicialização, rotas e casca do app.
 import { CONFIG, DEMO } from './config.js';
 import { esc } from './util.js';
-import { state, init, onChange, emit, auth, loadRemote, unreadCount, item } from './store.js';
+import { state, init, onChange, emit, auth, loadRemote, unreadCount, item, client } from './store.js';
 import { ICON, avInner, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
+import { fmtNice } from './util.js';
 import { ymLabel } from './util.js';
 import { openItem, quickStatus, quickAdd, openNotifications, openSearch } from './sheets.js';
 import { renderHoje } from './views/hoje.js';
@@ -44,11 +45,12 @@ function renderShell() {
   const navBtns = (cls) => NAV.map(n => `<a class="nav-btn" data-nav="${n.key}" href="#/${n.key}">${n.icon}<span>${n.label}</span></a>`).join('');
   app.innerHTML = `
     <div class="shell">
-      <nav class="side-nav"><div class="brand">${logoSVG(32)}<div><div class="brand-title">${esc(CONFIG.APP_NAME)}</div></div></div>${navBtns()}
+      <nav class="side-nav"><div class="brand">${logoSVG(32)}<div class="brand-title ellipsis" title="${esc(CONFIG.APP_NAME)}">${esc(CONFIG.APP_NAME)}</div></div>${navBtns()}
         <a class="nav-btn" data-nav="ajustes" href="#/ajustes">${ICON.settings}<span>Ajustes</span></a></nav>
       <div class="main">
         <header class="topbar"><div class="container">
-          <div class="brand">${logoSVG(30)}<div class="grow" style="min-width:0"><div class="brand-title ellipsis">${esc(CONFIG.APP_NAME)}</div></div></div>
+          <div class="tb-title ellipsis" data-tb-title aria-hidden="true"></div>
+          <div class="grow"></div>
           <button class="icon-btn" data-search aria-label="Buscar">${ICON.search}</button>
           <button class="icon-btn" data-bell aria-label="Notificações">${ICON.bell}<span class="dot hidden" data-bell-count></span></button>
           <a class="av lg" data-me href="#/ajustes" style="text-decoration:none" aria-label="Ajustes"></a>
@@ -66,8 +68,13 @@ function renderShell() {
   };
 }
 
+const TITLES = { hoje: 'Hoje', clientes: 'Clientes', calendario: 'Calendário', log: 'Log', relatorios: 'Relatórios', ajustes: 'Ajustes' };
 function updateChrome() {
   const r = route();
+  const tt = app.querySelector('[data-tb-title]');
+  if (tt) tt.textContent = r.name === 'cliente' ? (client(r.a)?.name || 'Cliente') : (TITLES[r.name] || 'Hoje');
+  // Na tela do cliente já existe o botão "+ Pendência"; o botão flutuante sai para não duplicar
+  app.querySelector('[data-fab]')?.classList.toggle('hidden', !!document.querySelector('#view [data-add]'));
   app.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === navKey(r)));
   const n = unreadCount();
   const dot = app.querySelector('[data-bell-count]');
@@ -104,6 +111,7 @@ function renderView() {
   mount && mount();
   updateChrome();
   if (sameRoute) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
+  onScroll();
   lastRouteKey = key;
   if (r.name === 'item' && r.a && !activeSheet()) { history.replaceState(null, '', '#/hoje'); lastRouteKey = '#/hoje'; if (item(r.a)) openItem(r.a); }
 }
@@ -114,6 +122,29 @@ window.addEventListener('rerender', renderView);
 window.addEventListener('month-complete', (e) => celebrate(`🎉 ${e.detail.client}: ${ymLabel(e.detail.ym)} 100% concluído!`));
 
 initSwipe();
+
+/* ---------- Rolagem: título pequeno no topo e botão flutuante ---------- */
+let lastY = 0;
+function onScroll() {
+  const y = window.scrollY;
+  app.querySelector('.topbar')?.classList.toggle('scrolled', y > 44);
+  const fab = app.querySelector('[data-fab]');
+  if (fab) { if (y > lastY + 6 && y > 140) fab.classList.add('away'); else if (y < lastY - 6 || y < 140) fab.classList.remove('away'); }
+  lastY = y;
+}
+window.addEventListener('scroll', onScroll, { passive: true });
+
+/* ---------- Botões de data: abrem o calendário do aparelho e mostram "Qui, 10 dez" ---------- */
+document.addEventListener('click', (e) => {
+  const inp = e.target.closest('.date-btn input');
+  if (inp && !inp.disabled) { try { inp.showPicker?.(); } catch {} }
+}, true);
+document.addEventListener('input', (e) => {
+  const inp = e.target.closest?.('.date-btn input'); if (!inp) return;
+  const box = inp.closest('.date-btn'), t = box.querySelector('.db-t');
+  t.textContent = inp.value ? fmtNice(inp.value) : t.dataset.ph;
+  box.classList.toggle('empty', !inp.value);
+});
 
 /* ---------- Cliques globais ---------- */
 document.addEventListener('click', (e) => {
@@ -131,22 +162,27 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- Login (Supabase) ---------- */
 function loginScreen(mode = 'login', msg = '') {
-  const titles = { login: 'Entrar', first: 'Primeiro acesso', forgot: 'Esqueci minha senha', recovery: 'Criar nova senha' };
-  app.innerHTML = `<div class="login"><div class="card">
-    ${logoSVG(64).replace('class="brand-logo"', 'class="logo"')}
+  const titles = { login: 'Entre para continuar', first: 'Primeiro acesso', forgot: 'Esqueci minha senha', recovery: 'Criar nova senha' };
+  const pass = (attr, label, ac) => `<label class="field"><span>${label}</span><span class="in-ico">${ICON.lock}<input class="input" type="password" ${attr} autocomplete="${ac}"><button type="button" class="eye" data-eye aria-label="Mostrar senha">${ICON.eye}</button></span></label>`;
+  app.innerHTML = `<div class="login"><div class="login-card">
+    ${logoSVG(84).replace('class="brand-logo"', 'class="logo"')}
     <h1>${esc(CONFIG.APP_NAME)}</h1>
     <p class="muted">${titles[mode]}</p>
-    ${mode !== 'recovery' ? `<label class="field"><span>E-mail</span><input class="input" type="email" data-email autocomplete="email" autocapitalize="off"></label>` : ''}
-    ${mode !== 'forgot' ? `<label class="field"><span>${mode === 'login' ? 'Senha' : 'Crie uma senha (mínimo 8 caracteres)'}</span><input class="input" type="password" data-pass autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"></label>` : ''}
-    ${mode === 'first' || mode === 'recovery' ? `<label class="field"><span>Repita a senha</span><input class="input" type="password" data-pass2 autocomplete="new-password"></label>` : ''}
+    ${mode !== 'recovery' ? `<label class="field"><span>E-mail</span><span class="in-ico">${ICON.mail}<input class="input" type="email" data-email autocomplete="email" autocapitalize="off" inputmode="email"></span></label>` : ''}
+    ${mode !== 'forgot' ? pass('data-pass', mode === 'login' ? 'Senha' : 'Crie uma senha (mínimo 8 caracteres)', mode === 'login' ? 'current-password' : 'new-password') : ''}
+    ${mode === 'first' || mode === 'recovery' ? pass('data-pass2', 'Repita a senha', 'new-password') : ''}
     <div class="err ${msg && !msg.startsWith('✓') ? '' : 'hidden'}" data-err>${esc(msg)}</div>
     <div class="okmsg ${msg.startsWith('✓') ? '' : 'hidden'}">${esc(msg.slice(1))}</div>
-    <button class="btn primary block" style="margin-top:14px" data-go>${mode === 'login' ? 'Entrar' : mode === 'first' ? 'Criar minha senha' : mode === 'forgot' ? 'Enviar link por e-mail' : 'Salvar nova senha'}</button>
-    <div class="row" style="justify-content:space-between;margin-top:14px;font-size:13.5px">
+    <button class="btn primary block" style="margin-top:16px" data-go>${mode === 'login' ? 'Entrar' : mode === 'first' ? 'Criar minha senha' : mode === 'forgot' ? 'Enviar link por e-mail' : 'Salvar nova senha'}</button>
+    <div class="login-links">
       ${mode === 'login' ? `<a href="#" data-mode="first">Primeiro acesso</a><a href="#" data-mode="forgot">Esqueci minha senha</a>` : mode !== 'recovery' ? `<a href="#" data-mode="login">← Voltar para entrar</a>` : ''}
     </div>
-    ${mode === 'login' ? `<p class="faint small" style="margin-top:14px">Já usa outro app nosso com este e-mail? Entre com a mesma senha.</p>` : ''}
+    ${mode === 'login' ? `<p class="faint small" style="margin-top:16px;text-align:center">Já usa outro app nosso com este e-mail? Entre com a mesma senha.</p>` : ''}
   </div></div>`;
+  app.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
+    const inp = b.parentElement.querySelector('input'); const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password'; b.innerHTML = show ? ICON.eyeOff : ICON.eye; b.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+  });
   app.querySelectorAll('[data-mode]').forEach(a => a.onclick = (e) => { e.preventDefault(); loginScreen(a.dataset.mode); });
   const go = app.querySelector('[data-go]');
   const err = (m) => { const el = app.querySelector('[data-err]'); el.textContent = m; el.classList.remove('hidden'); go.disabled = false; };
@@ -187,7 +223,7 @@ function loginScreen(mode = 'login', msg = '') {
 }
 
 function blockedScreen(text) {
-  app.innerHTML = `<div class="login"><div class="card">${logoSVG(64).replace('class="brand-logo"', 'class="logo"')}<h1>${esc(CONFIG.APP_NAME)}</h1><p class="muted">${esc(text)}</p><button class="btn block" data-out>Sair</button></div></div>`;
+  app.innerHTML = `<div class="login"><div class="login-card">${logoSVG(84).replace('class="brand-logo"', 'class="logo"')}<h1>${esc(CONFIG.APP_NAME)}</h1><p class="muted">${esc(text)}</p><button class="btn block" data-out style="margin-top:12px">Sair</button></div></div>`;
   app.querySelector('[data-out]').onclick = async () => { await auth.signOut(); location.reload(); };
 }
 
@@ -226,6 +262,6 @@ async function start(user) { handle(await loadRemote(user)); }
     handle(res);
   } catch (e) {
     console.error(e);
-    app.innerHTML = `<div class="login"><div class="card"><h1>Ops</h1><p class="muted">Não foi possível abrir o app. Verifique a internet e tente de novo.</p><pre class="small faint" style="white-space:pre-wrap">${esc(e.message || e)}</pre><button class="btn primary block" onclick="location.reload()">Tentar de novo</button></div></div>`;
+    app.innerHTML = `<div class="login"><div class="login-card"><h1>Ops</h1><p class="muted">Não foi possível abrir o app. Verifique a internet e tente de novo.</p><pre class="small faint" style="white-space:pre-wrap">${esc(e.message || e)}</pre><button class="btn primary block" onclick="location.reload()">Tentar de novo</button></div></div>`;
   }
 })();

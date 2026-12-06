@@ -1,7 +1,7 @@
 import { esc, currentYM, ymLabel, ymAdd, ymName } from '../util.js';
 import { isOpen, dueState, clientHealth, monthStats, sectionTitle, sectionNum, STATUS, isInfo, isPendencia } from '../model.js';
 import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient, clientSections, secNum, sectionDef, addClientSection, removeClientSection, restoreClientSection } from '../store.js';
-import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge, confirmSheet } from '../ui.js';
+import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge, confirmSheet, statusChip } from '../ui.js';
 import { quickAdd } from '../sheets.js';
 import { openReport } from './relatorios.js';
 import { openImport } from '../importer.js';
@@ -12,19 +12,19 @@ const vs = { filter: 'all', collapsed: {}, tab: 'lista' };
 
 export function renderCliente(id, ym) {
   const c = client(id);
-  if (!c) return `<div class="container">${empty('🤷', 'Cliente não encontrado.')}</div>`;
+  if (!c) return `<div class="container">${empty('clients', 'Cliente não encontrado', 'Ele pode ter sido arquivado ou excluído.')}</div>`;
   ym ||= currentYM();
   const items = monthItems(id, ym);
   const open = state.items.filter(i => i.client_id === id && isOpen(i));
   const h = clientHealth(open, waitingDays());
 
   const head = `<div class="client-head band" style="--c:${c.color}">
-      <a class="icon-btn" href="#/clientes" aria-label="Voltar">${ICON.back}</a>
-      ${clientBadge(c, 44)}
-      <div class="grow"><h1 class="ellipsis">${esc(c.name)}</h1></div>${healthBadge(h)}
-    </div>
-    <div class="row wrap" style="justify-content:space-between;margin:10px 0">
-      <div class="month-switch"><button data-go="${ymAdd(ym, -1)}" aria-label="Mês anterior">${ICON.chevL}</button><span class="lbl">${ymLabel(ym)}</span><button data-go="${ymAdd(ym, 1)}" aria-label="Próximo mês">${ICON.chevR}</button></div>
+      <div class="band-top">
+        <a class="icon-btn" href="#/clientes" aria-label="Voltar">${ICON.back}</a>
+        ${clientBadge(c, 44)}
+        <div class="grow"><h1 class="ellipsis">${esc(c.name)}</h1></div>${healthBadge(h)}
+      </div>
+      <div class="month-switch in-band"><button data-go="${ymAdd(ym, -1)}" aria-label="Mês anterior">${ICON.chevL}</button><span class="lbl">${ymLabel(ym)}</span><button data-go="${ymAdd(ym, 1)}" aria-label="Próximo mês">${ICON.chevR}</button></div>
     </div>`;
 
   if (!items.length) {
@@ -32,26 +32,28 @@ export function renderCliente(id, ym) {
     const carry = prevYm ? state.items.filter(i => i.client_id === id && i.ym === prevYm && isOpen(i) && i.status !== 'nao').length : 0;
     return `<div class="container">${head}
       <div class="card pad" style="text-align:center;padding:32px 18px">
-        <div style="font-size:34px">🗓️</div>
+        <div class="empty-ic">${ICON.calendar}</div>
         <h2 style="margin:8px 0 6px">${ymLabel(ym)} ainda não começou</h2>
         <p class="muted">O mês é criado a partir do modelo das 16 seções${carry ? `, e <b>${carry} pendência(s)</b> abertas de ${ymName(prevYm)} vêm junto com o selo "veio de ${ymName(prevYm)}"` : ''}.</p>
         <button class="btn primary" data-start="${ym}">Iniciar ${ymName(ym)}</button>
       </div></div>`;
   }
 
-  const tabs = `<div class="row" style="justify-content:space-between;margin-top:4px"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'quadro' ? 'on' : ''}" data-tab="quadro">Quadro</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">📊 Painel</button></div>
+  const tabs = `<div class="tabs-bar"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'quadro' ? 'on' : ''}" data-tab="quadro">Quadro</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">${ICON.chart.replace('<svg', '<svg width="15" height="15"')} Painel</button></div>
     ${vs.tab === 'painel' ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>` : ''}</div>`;
   if (vs.tab === 'painel') return `<div class="container">${head}${tabs}${renderPainel(id, ym)}</div>`;
   if (vs.tab === 'quadro') return `<div class="container wide">${head}${tabs}${renderQuadro(id, ym)}</div>`;
 
   const st = monthStats(items);
-  const kpis = `<div class="kpis">
-    <div class="kpi accent"><div class="v">${st.pct}%</div><div class="l">Concluído (${st.done}/${st.total})</div></div>
-    <div class="kpi ${st.overdue ? 'alert' : ''}"><div class="v">${st.overdue}</div><div class="l">Atrasadas</div></div>
-    <div class="kpi"><div class="v">${st.by.cli}</div><div class="l">Aguardando cliente</div></div>
-    <div class="kpi"><div class="v">${st.avg === null ? '–' : st.avg.toFixed(1)}</div><div class="l">Dias p/ resolver (média)</div></div>
-  </div>
-  <div class="card pad" style="margin-top:10px">${stackBar(st.by)}${legend(st.by)}
+  // Números do mês numa faixa compacta, com a distribuição logo abaixo
+  const kpis = `<div class="card kstrip">
+    <div class="ks-row">
+      <div class="ks"><b>${st.pct}%</b><span>Concluído · ${st.done}/${st.total}</span></div>
+      <div class="ks ${st.overdue ? 'alert' : ''}"><b>${st.overdue}</b><span>Atrasadas</span></div>
+      <div class="ks"><b>${st.by.cli}</b><span>Com o cliente</span></div>
+      <div class="ks"><b>${st.avg === null ? '–' : st.avg.toFixed(1).replace('.', ',')}</b><span>Dias p/ resolver</span></div>
+    </div>
+    ${stackBar(st.by)}${legend(st.by)}
     ${st.carriedIn || st.carriedOut ? `<div class="small muted" style="margin-top:8px">${st.carriedIn ? `↘ ${st.carriedIn} vieram do mês anterior` : ''}${st.carriedIn && st.carriedOut ? ' · ' : ''}${st.carriedOut ? `↗ ${st.carriedOut} passaram para ${ymName(ymAdd(ym, 1))}` : ''}</div>` : ''}
   </div>`;
 
@@ -63,7 +65,7 @@ export function renderCliente(id, ym) {
     ${isAdmin() ? `<button class="btn sm" data-hide>${ICON.eye} Tópicos</button>` : ''}
   </div>
   <div class="chips" style="margin-top:10px">
-    ${[['all', 'Tudo'], ['pend', 'Só pendências'], ['late', 'Atrasadas'], ['cli', '🔵 Com o cliente'], ['mine', 'Comigo']].map(([k, l]) => `<button class="chip ${vs.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}
+    ${[['all', 'Tudo'], ['pend', 'Só pendências'], ['late', 'Atrasadas'], ['cli', `${statusChip('cli', 14)} Com o cliente`], ['mine', 'Comigo']].map(([k, l]) => `<button class="chip ${vs.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}
   </div>`;
 
   const pass = (it) => {
@@ -90,7 +92,7 @@ export function renderCliente(id, ym) {
       <div class="sec-body">
         ${vis.map(i => itemRow(i)).join('')}
         ${!vis.length && !visAuto.length ? `<div class="item muted small">Nada nesta seção.</div>` : ''}
-        ${visAuto.length ? `<div class="sec-auto">Automático: tudo que está 🔵 Aguardando cliente nas outras seções</div>${visAuto.map(i => itemRow(i, { showClient: false }).replace('<div class="title">', `<div class="faint small">${secNum(id, i.section)} · ${esc(sectionTitle(sectionDef(i.section), ym))}</div><div class="title">`)).join('')}` : ''}
+        ${visAuto.length ? `<div class="sec-auto">Automático: tudo que está ${statusChip('cli', 13)} Aguardando cliente nas outras seções</div>${visAuto.map(i => itemRow(i, { showClient: false }).replace('<div class="title">', `<div class="faint small">${secNum(id, i.section)} · ${esc(sectionTitle(sectionDef(i.section), ym))}</div><div class="title">`)).join('')}` : ''}
         <div class="sec-foot"><button class="btn sm" data-add-sec="${sec.n}">${ICON.plus} Adicionar ${sec.type === 'lista' ? 'conteúdo' : 'item'}</button></div>
       </div>
     </div>`;
@@ -98,7 +100,7 @@ export function renderCliente(id, ym) {
 
   const addTopic = isAdmin() && vs.filter === 'all' ? `<button class="btn block add-topic" data-add-topic>${ICON.plus} Adicionar tópico</button>
     <p class="faint small" style="text-align:center;margin:8px 0 0">Para excluir um tópico deste cliente, deslize o título dele para a esquerda.</p>` : '';
-  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('🔎', 'Nada com este filtro.')}${addTopic}</div>`;
+  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('filter', 'Nada com este filtro', 'Toque em "Tudo" para ver todos os tópicos.')}${addTopic}</div>`;
 }
 
 export function mountCliente(root, id, ym) {

@@ -31,6 +31,8 @@ export const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); cons
 export const ymLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${cap(MONTHS[m - 1])}/${y}`; };
 export const ymName = (ym) => MONTHS[Number(ym.split('-')[1]) - 1];
 
+// Data curta e legível: "Qui, 10 dez"
+export const fmtNice = (s) => { if (!s) return ''; const d = parseDate(s); return `${cap(WEEKDAYS[d.getDay()])}, ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : ''}`; };
 export const fmtDM = (s) => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '';
 export const fmtDMY = (s) => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '';
 export const fmtDateTime = (iso) => {

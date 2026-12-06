@@ -1,13 +1,20 @@
 // Folhas de ação: detalhe do item, status rápido, nova pendência, notificações, busca.
-import { esc, fmtDateTime, fmtDMY, currentYM, ymLabel, ymName, norm, today } from './util.js';
+import { esc, fmtDateTime, fmtDMY, fmtNice, currentYM, ymLabel, ymName, norm, today } from './util.js';
 import { STATUS, STATUS_ORDER, statusIcon, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
 import { state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum } from './store.js';
-import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue } from './ui.js';
+import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue, haptic, empty, logVal } from './ui.js';
 
-const statusOptions = (cur) => `<div class="status-grid">${STATUS_ORDER.map(k => {
+// Seletor de status: lista vertical (status rápido) ou grade de altura igual (formulários)
+const statusOptions = (cur, list = false) => `<div class="${list ? 'status-list' : 'status-grid'}" role="radiogroup">${STATUS_ORDER.map(k => {
   const s = STATUS[k];
-  return `<button class="status-opt ${cur === k ? 'on' : ''}" style="--sc:${s.color}" data-set-status="${k}"><span class="st ${k}" style="--sc:${s.color}">${statusIcon(k, 12)}</span>${s.label}</button>`;
+  return `<button class="status-opt ${cur === k ? 'on' : ''}" style="--sc:${s.color}" data-set-status="${k}" role="radio" aria-checked="${cur === k}"><span class="st ${k}" style="--sc:${s.color}">${statusIcon(k, 12)}</span><span class="grow">${s.label}</span>${list ? `<span class="so-check">${cur === k ? ICON.check : ''}</span>` : ''}</button>`;
 }).join('')}</div>`;
+
+// Botão de data com texto legível ("Qui, 10 dez"); toca e abre o calendário do aparelho
+export const dateBtn = (attr, value, { disabled = false, placeholder = 'Escolher data' } = {}) =>
+  `<span class="date-btn ${disabled ? 'off' : ''} ${value ? '' : 'empty'}">${ICON.calendar}<span class="db-t" data-ph="${placeholder}">${value ? fmtNice(value) : disabled ? 'Sem prazo' : placeholder}</span><input type="date" class="input" ${attr} value="${value || ''}" ${disabled ? 'disabled' : ''}></span>`;
+// Chave "Sem prazo"
+const noDueSwitch = (attr, on) => `<label class="switch-row"><span>Sem prazo</span><span class="switch"><input type="checkbox" ${attr} ${on ? 'checked' : ''}><span></span></span></label>`;
 
 const peoplePick = (cur, attr = 'data-set-assignee') => `<div class="people-pick">
   <button class="person-opt ${!cur ? 'on' : ''}" ${attr}=""><span class="av" style="--pc:var(--faint)">–</span>Ninguém</button>
@@ -19,11 +26,11 @@ const shortName = (p) => { const f = p.name.split(' ')[0]; return state.profiles
 export function quickStatus(id) {
   const it = item(id); if (!it || isInfo(it)) return openItem(id);
   openSheet(() => `<div class="sheet-head"><div class="grow"><div class="muted small">${esc(client(it.client_id)?.name)} · ${esc(sectionTitle(sectionDef(it.section), it.ym))}</div><h2>${esc(it.title)}</h2></div></div>
-    ${statusOptions(it.status)}
+    ${statusOptions(it.status, true)}
     <button class="btn block" style="margin-top:12px" data-more>Abrir detalhes, prazo e comentários</button>`, {
     onMount: (el) => {
       el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = async () => {
-        closeSheet(); await updateItem(id, { status: b.dataset.setStatus }); toast(`${STATUS[b.dataset.setStatus].emoji} ${STATUS[b.dataset.setStatus].label}`);
+        const k = b.dataset.setStatus; haptic(); closeSheet(); await updateItem(id, { status: k }); toast(STATUS[k].label, { status: k });
       });
       el.querySelector('[data-more]').onclick = () => openItem(id);
     },
@@ -34,7 +41,7 @@ export function quickStatus(id) {
 export function openItem(id) {
   const render = () => {
     const it = item(id);
-    if (!it) return `<div class="empty">Item não encontrado.</div>`;
+    if (!it) return empty('search', 'Item não encontrado');
     const c = client(it.client_id);
     const sec = sectionDef(it.section);
     const comments = itemComments(id);
@@ -55,14 +62,11 @@ export function openItem(id) {
       ${it.carried_to ? `<div class="banner">Esta pendência passou para ${ymName(it.carried_to)}. Atualize por lá.</div>` : ''}
       ${!info ? `
       <div class="field"><span>Responsável</span>${peoplePick(it.assignee_id)}</div>
-      <div class="grid2">
-        <label class="field"><span>Prazo</span><input type="date" class="input" data-f="due_date" value="${it.due_date || ''}" ${it.no_due ? 'disabled' : ''}></label>
-        <label class="field" style="align-self:end;padding-bottom:12px"><span class="check"><input type="checkbox" data-f="no_due" ${it.no_due ? 'checked' : ''}> Sem prazo</span></label>
-      </div>` : ''}
+      <div class="field"><span>Prazo</span><div class="due-row">${dateBtn('data-f="due_date"', it.due_date, { disabled: it.no_due })}${noDueSwitch('data-f="no_due"', it.no_due)}</div></div>` : ''}
       ${isList || it.record_date || it.post_date ? `
       <div class="grid2">
-        <label class="field"><span>Data de gravação</span><input type="date" class="input" data-f="record_date" value="${it.record_date || ''}"></label>
-        <label class="field"><span>Data de postagem</span><input type="date" class="input" data-f="post_date" value="${it.post_date || ''}"></label>
+        <div class="field"><span>Data de gravação</span>${dateBtn('data-f="record_date"', it.record_date)}</div>
+        <div class="field"><span>Data de postagem</span>${dateBtn('data-f="post_date"', it.post_date)}</div>
       </div>` : ''}
       <label class="field"><span>Observações</span><textarea class="input" data-f="notes" placeholder="Detalhes, combinados, o que falta…">${esc(it.notes || '')}</textarea></label>
       <label class="field"><span>Link (Drive, Canva, referência)</span>
@@ -81,7 +85,7 @@ export function openItem(id) {
       <div class="comment-box"><textarea class="input" data-comment placeholder="Escreva um comentário… use @ para avisar alguém"></textarea><button class="btn primary" data-send aria-label="Enviar">${ICON.send}</button></div>
 
       <div class="section-title">Histórico deste item <span class="count">${logs.length}</span></div>
-      <div class="card list">${logs.map(l => `<div class="log-row">${avatar(l.user_id, { text: l.action, at: l.at })}<div class="grow"><div class="txt"><b>${esc(person(l.user_id)?.name || '—')}</b> ${esc(l.action)}${l.field ? ` <span class="muted">${esc(l.field)}</span>` : ''}</div>${l.old_value || l.new_value ? `<div class="chg">${l.old_value && l.old_value !== '—' ? `<s>${esc(l.old_value)}</s> →` : ''} <span>${esc(l.new_value || '')}</span></div>` : ''}<div class="when">${fmtDateTime(l.at)}</div></div></div>`).join('') || '<div class="log-row muted small">Sem registros.</div>'}</div>
+      <div class="card list">${logs.map(l => `<div class="log-row">${avatar(l.user_id, { text: l.action, at: l.at })}<div class="grow"><div class="txt"><b>${esc(person(l.user_id)?.name || '—')}</b> ${esc(l.action)}${l.field ? ` <span class="muted">${esc(l.field)}</span>` : ''}</div>${l.old_value || l.new_value ? `<div class="chg">${l.old_value && l.old_value !== '—' ? `<s>${logVal(l.old_value)}</s> →` : ''} <span>${logVal(l.new_value)}</span></div>` : ''}<div class="when">${fmtDateTime(l.at)}</div></div></div>`).join('') || '<div class="log-row muted small">Sem registros.</div>'}</div>
 
       ${isAdmin() && !it.deleted_at ? `<button class="btn block danger" style="margin-top:16px" data-del>${ICON.trash} Excluir (vai para a lixeira)</button>` : ''}
     `;
@@ -97,7 +101,7 @@ function infoField(it) {
 
 function mountItem(el, sheet, id) {
   el.querySelector('[data-close]').onclick = closeSheet;
-  el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = async () => { await updateItem(id, { status: b.dataset.setStatus }); sheet.refresh(); });
+  el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = async () => { haptic(); await updateItem(id, { status: b.dataset.setStatus }); sheet.refresh(); });
   el.querySelectorAll('[data-set-assignee]').forEach(b => b.onclick = async () => { await updateItem(id, { assignee_id: b.dataset.setAssignee || null }); sheet.refresh(); });
   el.querySelectorAll('[data-f]').forEach(inp => {
     const f = inp.dataset.f;
@@ -144,13 +148,10 @@ export function quickAdd({ clientId, ym, section } = {}) {
       <label class="field"><span>O que precisa ser feito?</span><input class="input" data-q="title" placeholder="Ex.: Reels aromaterapia" value="${esc(f.title)}" autocomplete="off"></label>
       <div class="field"><span>Status</span>${statusOptions(f.status)}</div>
       <div class="field"><span>Responsável</span>${peoplePick(f.assignee_id, 'data-qa')}</div>
-      <div class="grid2">
-        <label class="field"><span>Prazo</span><input type="date" class="input" data-q="due_date" value="${f.due_date}" ${f.no_due ? 'disabled' : ''}></label>
-        <label class="field" style="align-self:end;padding-bottom:12px"><span class="check"><input type="checkbox" data-q="no_due" ${f.no_due ? 'checked' : ''}> Sem prazo</span></label>
-      </div>
+      <div class="field"><span>Prazo</span><div class="due-row">${dateBtn('data-q="due_date"', f.due_date, { disabled: f.no_due })}${noDueSwitch('data-q="no_due"', f.no_due)}</div></div>
       ${isList ? `<div class="grid2">
-        <label class="field"><span>Data de gravação</span><input type="date" class="input" data-q="record_date" value="${f.record_date}"></label>
-        <label class="field"><span>Data de postagem</span><input type="date" class="input" data-q="post_date" value="${f.post_date}"></label></div>` : ''}
+        <div class="field"><span>Data de gravação</span>${dateBtn('data-q="record_date"', f.record_date)}</div>
+        <div class="field"><span>Data de postagem</span>${dateBtn('data-q="post_date"', f.post_date)}</div></div>` : ''}
       <div class="err hidden" data-err></div>
       <button class="btn primary block" style="margin-top:10px" data-save>Adicionar</button>`;
   };
@@ -185,7 +186,7 @@ export function openNotifications() {
   const render = () => {
     const list = myNotifications().slice(0, 80);
     return `<div class="sheet-head"><h2 class="grow">Notificações</h2><button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button></div>
-      ${list.length ? list.map(n => `<button class="notif ${n.read ? '' : 'unread'}" data-n-item="${n.item_id || ''}">${n.actor_id ? avatar(n.actor_id, { size: 'lg' }) : '<span class="av lg" style="--pc:var(--accent)">!</span>'}<div class="grow"><div class="t">${esc(n.title)}</div><div class="b">${esc(n.body || '')}</div><div class="faint small">${fmtDateTime(n.created_at)}</div></div></button>`).join('') : '<div class="empty"><div class="big">🔔</div>Nada por aqui.</div>'}`;
+      ${list.length ? list.map(n => `<button class="notif ${n.read ? '' : 'unread'}" data-n-item="${n.item_id || ''}">${n.actor_id ? avatar(n.actor_id, { size: 'lg' }) : '<span class="av lg" style="--pc:var(--accent)">!</span>'}<div class="grow"><div class="t">${esc(n.title)}</div><div class="b">${esc(n.body || '')}</div><div class="faint small">${fmtDateTime(n.created_at)}</div></div></button>`).join('') : empty('bell', 'Nada por aqui', 'Quando alguém mencionar você ou mudar algo seu, aparece aqui.')}`;
   };
   openSheet(render, {
     onMount: (el) => {
@@ -204,7 +205,7 @@ export function openSearch() {
     const nq = norm(q);
     const hits = state.items.filter(it => !it.deleted_at && (norm(it.title).includes(nq) || norm(it.notes).includes(nq) || norm(client(it.client_id)?.name).includes(nq) || norm(person(it.assignee_id)?.name).includes(nq)))
       .sort((a, b) => b.ym.localeCompare(a.ym)).slice(0, 60);
-    if (!hits.length) return '<div class="empty">Nada encontrado.</div>';
+    if (!hits.length) return empty('search', 'Nada encontrado', 'Tente outra palavra.');
     return `<div class="card list">${hits.map(it => itemRow(it, { showClient: true, showSection: true }).replace('<div class="title">', `<div class="faint small">${ymLabel(it.ym)}</div><div class="title">`)).join('')}</div>`;
   };
   openSheet(() => `<div class="sheet-head"><div class="search-input grow">${ICON.search}<input class="input" data-s placeholder="Buscar pendências…" autocomplete="off"></div><button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button></div><div data-r>${results()}</div>`, {

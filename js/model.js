@@ -2,12 +2,12 @@
 import { uid, nowISO, today, diffDays, parseDate, toDateStr, ymName, ymAdd, isoToDate, addDays } from './util.js';
 
 export const STATUS = {
-  ok:    { key: 'ok',    emoji: '🟢', label: 'Concluído',             short: 'Concluído',      color: '#22C55E' },
-  prod:  { key: 'prod',  emoji: '🟡', label: 'Em produção',           short: 'Produção',       color: '#EAB308' },
-  aprov: { key: 'aprov', emoji: '🟠', label: 'Aguardando aprovação',  short: 'Aprovação',      color: '#F97316' },
-  pend:  { key: 'pend',  emoji: '🔴', label: 'Pendente',              short: 'Pendente',       color: '#EF4444' },
-  cli:   { key: 'cli',   emoji: '🔵', label: 'Aguardando cliente',    short: 'Cliente',        color: '#3B82F6' },
-  nao:   { key: 'nao',   emoji: '⚪', label: 'Não iniciado',          short: 'Não iniciado',   color: '#A8A29E' },
+  ok:    { key: 'ok',    emoji: '🟢', label: 'Concluído',             short: 'Concluído',      color: '#3E9E68' },
+  prod:  { key: 'prod',  emoji: '🟡', label: 'Em produção',           short: 'Produção',       color: '#D9A21B' },
+  aprov: { key: 'aprov', emoji: '🟠', label: 'Aguardando aprovação',  short: 'Aprovação',      color: '#E2772F' },
+  pend:  { key: 'pend',  emoji: '🔴', label: 'Pendente',              short: 'Pendente',       color: '#D24B40' },
+  cli:   { key: 'cli',   emoji: '🔵', label: 'Aguardando cliente',    short: 'Cliente',        color: '#3A82BE' },
+  nao:   { key: 'nao',   emoji: '⚪', label: 'Não iniciado',          short: 'Não iniciado',   color: '#A89A8B' },
 };
 export const STATUS_ORDER = ['ok', 'prod', 'aprov', 'pend', 'cli', 'nao'];
 
@@ -20,13 +20,13 @@ export const STATUS_ICON = {
   cli: '<path d="M9 6v12M15 6v12"/>',
   nao: '',
 };
-export const STATUS_INK = { ok: '#FFFFFF', prod: '#3B2A00', aprov: '#FFFFFF', pend: '#FFFFFF', cli: '#FFFFFF', nao: '#A8A29E' };
+export const STATUS_INK = { ok: '#FFFFFF', prod: '#3B2A00', aprov: '#FFFFFF', pend: '#FFFFFF', cli: '#FFFFFF', nao: '#A89A8B' };
 export const statusIcon = (k, size = 14) => STATUS_ICON[k] ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${STATUS_INK[k]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STATUS_ICON[k]}</svg>` : '';
 
 // Cores dos clientes (não se confundem com as cores de status)
 export const CLIENT_COLORS = ['#C8864B', '#A855F7', '#14B8A6', '#EC4899', '#84CC16', '#06B6D4', '#F43F5E', '#8B5CF6', '#D97706', '#0EA5E9'];
 // Cores das pessoas (bolinhas)
-export const PERSON_COLORS = ['#C8864B', '#6366F1', '#10B981', '#E11D48', '#0891B2', '#CA8A04', '#9333EA', '#059669'];
+export const PERSON_COLORS = ['#C8864B', '#6366F1', '#10B981', '#E11D48', '#0891B2', '#B5850F', '#9333EA', '#059669'];
 
 // Tipos de seção: etapas | lista | periodos | campos | cliente
 // Itens do modelo: string = etapa com status; objeto {t, input} = campo de informação

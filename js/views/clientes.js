@@ -19,7 +19,7 @@ export function renderClientes() {
   const clients = activeClients();
   const tabs = `<div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'contas' ? 'on' : ''}" data-ctab="contas">Contas</button><button role="tab" class="${vs.tab === 'geral' ? 'on' : ''}" data-ctab="geral">📊 Painel geral</button></div>`;
   const head = `<div class="page-head"><div><h1>Clientes</h1><div class="sub">${clients.length} contas acompanhadas</div></div>${isAdmin() ? `<a class="btn sm" href="#/ajustes/clientes">Gerenciar</a>` : ''}</div>${tabs}`;
-  if (!clients.length) return `<div class="container">${head}${empty('📇', isAdmin() ? 'Nenhum cliente ainda. Cadastre em Ajustes › Clientes.' : 'Nenhum cliente cadastrado ainda.')}</div>`;
+  if (!clients.length) return `<div class="container">${head}${empty('clients', 'Nenhum cliente ainda', isAdmin() ? 'Cadastre o primeiro em Ajustes › Clientes.' : 'Quando a Karoline cadastrar, eles aparecem aqui.')}</div>`;
   return `<div class="container">${head}${vs.tab === 'geral' ? renderGeral(clients) : renderContas(clients)}</div>`;
 }
 

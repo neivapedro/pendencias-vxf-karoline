@@ -21,7 +21,7 @@ const clean = (s) => String(s ?? '').replace(/[—–]/g, '-').replace(/[“”]
 
 const C = {
   ink: rgb('#2A1F18'), muted: rgb('#7A6B5F'), faint: rgb('#B3A497'), line: rgb('#E8DFD4'), soft: rgb('#F7F1EA'),
-  dark: rgb('#1C1714'), card: rgb('#2A221D'), accent: rgb('#C8864B'), cream: rgb('#F5EDE3'), red: rgb('#EF4444'),
+  dark: rgb('#1C1714'), card: rgb('#2A221D'), accent: rgb('#C8864B'), cream: rgb('#F5EDE3'), red: rgb('#D24B40'),
 };
 
 export async function generatePDF({ clientIds, ym, version = 'full' }) {
@@ -144,7 +144,7 @@ function itemLine(ctx, it, { showMeta = true, showNotes = true, prefix = '' } = 
   const h = titleLines.length * 4.2 + notes.length * 3.6 + 2.4;
   ensure(ctx, h);
   if (isInfo(it)) { doc.setDrawColor(...C.faint); doc.setLineWidth(0.4); doc.circle(M + 2, ctx.y - 1.2, 1.6, 'S'); }
-  else { doc.setFillColor(...rgb(STATUS[it.status]?.color || '#A8A29E')); doc.circle(M + 2, ctx.y - 1.2, 1.7, 'F'); }
+  else { doc.setFillColor(...rgb(STATUS[it.status]?.color || '#A89A8B')); doc.circle(M + 2, ctx.y - 1.2, 1.7, 'F'); }
   doc.setTextColor(...(it.status === 'ok' ? C.muted : C.ink)); doc.setFontSize(9.2);
   doc.text(titleLines, M + 6, ctx.y);
   if (rightText) {
@@ -168,8 +168,8 @@ function clientPages(ctx, id, ym) {
   kpis(ctx, [
     { v: `${st.pct}%`, l: `Concluído (${st.done} de ${st.total})`, color: '#C8864B' },
     { v: andamento, l: 'Em andamento' },
-    { v: st.by.cli, l: ctx.version === 'client' ? 'Dependem de vocês' : 'Aguardando cliente', color: st.by.cli ? '#3B82F6' : null },
-    ctx.version === 'client' ? { v: st.by.pend + st.by.nao, l: 'A iniciar / pendentes' } : { v: st.overdue, l: 'Atrasadas', color: st.overdue ? '#EF4444' : null },
+    { v: st.by.cli, l: ctx.version === 'client' ? 'Dependem de vocês' : 'Aguardando cliente', color: st.by.cli ? '#3A82BE' : null },
+    ctx.version === 'client' ? { v: st.by.pend + st.by.nao, l: 'A iniciar / pendentes' } : { v: st.overdue, l: 'Atrasadas', color: st.overdue ? '#D24B40' : null },
   ]);
   statusBar(ctx, st.by);
   charts(ctx, id, ym, items);
@@ -180,10 +180,10 @@ function clientPages(ctx, id, ym) {
   if (ctx.version === 'client') {
     const nonInfo = live.filter(i => !isInfo(i) && i.status);
     const groups = [
-      ['Depende de vocês', '#3B82F6', nonInfo.filter(i => i.status === 'cli')],
-      ['Aguardando aprovação de vocês', '#F97316', nonInfo.filter(i => i.status === 'aprov')],
-      ['Em produção', '#CA8A04', nonInfo.filter(i => i.status === 'prod')],
-      ['Entregue', '#16A34A', nonInfo.filter(i => i.status === 'ok')],
+      ['Depende de vocês', '#3A82BE', nonInfo.filter(i => i.status === 'cli')],
+      ['Aguardando aprovação de vocês', '#E2772F', nonInfo.filter(i => i.status === 'aprov')],
+      ['Em produção', '#B5850F', nonInfo.filter(i => i.status === 'prod')],
+      ['Entregue', '#2F8656', nonInfo.filter(i => i.status === 'ok')],
       ['Próximos passos', '#7A6B5F', nonInfo.filter(i => !i.carried_to && (i.status === 'pend' || (i.status === 'nao' && i.kind === 'conteudo')))],
     ];
     for (const [title, color, list] of groups) {
@@ -203,7 +203,7 @@ function clientPages(ctx, id, ym) {
   // Versão completa: atrasadas primeiro, depois resumo por seção e todas as seções
   const overdue = live.filter(i => dueState(i) === 'overdue');
   if (overdue.length) {
-    blockTitle(ctx, `Atrasadas (${overdue.length})`, '#EF4444');
+    blockTitle(ctx, `Atrasadas (${overdue.length})`, '#D24B40');
     for (const it of overdue) itemLine(ctx, it, { showNotes: false, prefix: `${secNum(id, it.section)} · ` });
     ctx.y += 3;
   }
@@ -225,7 +225,7 @@ function clientPages(ctx, id, ym) {
     doc.text(clean(`${r.s.num} ${sectionTitle(r.s, ym)}`).slice(0, 34), x, y);
     doc.setTextColor(...C.muted); doc.text(`${r.done}/${r.total}`, x + colW, y, { align: 'right' });
     doc.setFillColor(...C.line); doc.roundedRect(x, y + 1.3, colW, 1.8, 0.9, 0.9, 'F');
-    if (r.done) { doc.setFillColor(...rgb('#22C55E')); doc.roundedRect(x, y + 1.3, colW * r.done / r.total, 1.8, 0.9, 0.9, 'F'); }
+    if (r.done) { doc.setFillColor(...rgb('#3E9E68')); doc.roundedRect(x, y + 1.3, colW * r.done / r.total, 1.8, 0.9, 0.9, 'F'); }
   });
   ctx.y = startY + Math.ceil(rows.length / 2) * 7.2 + 5;
 
@@ -348,15 +348,15 @@ function overviewPage(ctx, ids, ym) {
   kpis(ctx, [
     { v: `${tot.total ? Math.round(tot.done / tot.total * 100) : 0}%`, l: `Concluído (${tot.done} de ${tot.total})`, color: '#C8864B' },
     { v: tot.open, l: 'Itens em aberto' },
-    { v: tot.cli, l: 'Aguardando clientes', color: tot.cli ? '#3B82F6' : null },
-    ...(ctx.version === 'client' ? [] : [{ v: tot.overdue, l: 'Atrasadas', color: tot.overdue ? '#EF4444' : null }]),
+    { v: tot.cli, l: 'Aguardando clientes', color: tot.cli ? '#3A82BE' : null },
+    ...(ctx.version === 'client' ? [] : [{ v: tot.overdue, l: 'Atrasadas', color: tot.overdue ? '#D24B40' : null }]),
   ]);
   blockTitle(ctx, 'Resumo por cliente');
   const cols = [M, M + 62, M + 92, M + 117, M + 142, M + 162];
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...C.muted);
   ['Cliente', 'Concluído', 'Em aberto', 'Com cliente', ctx.version === 'client' ? '' : 'Atrasadas', ctx.version === 'client' ? '' : 'Situação'].forEach((t, i) => doc.text(t, cols[i], ctx.y));
   ctx.y += 5;
-  const hl = { green: ['Em dia', '#16A34A'], yellow: ['Atenção', '#CA8A04'], red: ['Atrasos', '#EF4444'] };
+  const hl = { green: ['Em dia', '#2F8656'], yellow: ['Atenção', '#B5850F'], red: ['Atrasos', '#D24B40'] };
   for (const r of rows) {
     ensure(ctx, 9);
     doc.setFillColor(...rgb(r.c.color)); doc.circle(cols[0] + 1.5, ctx.y - 1.2, 1.5, 'F');

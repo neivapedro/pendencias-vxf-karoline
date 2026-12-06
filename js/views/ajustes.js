@@ -234,7 +234,7 @@ function mountModelo(root) {
 function lixeira() {
   const del = state.items.filter(i => i.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
   return `<div class="container">${back('Lixeira', 'Itens excluídos são apagados de vez depois de 30 dias')}
-    ${del.length ? `<div class="card list">${del.map(i => row(`<span class="grow"><b>${esc(i.title)}</b><div class="muted small">${esc(client(i.client_id)?.name || '')} · ${ymLabel(i.ym)} · excluído por ${esc(person(i.deleted_by)?.name || '—')} em ${fmtDateTime(i.deleted_at)} · some em ${Math.max(0, 30 - diffDays(today(), isoToDate(i.deleted_at)))} dias</div></span><button class="btn sm" data-res="${i.id}">Restaurar</button><button class="icon-btn" data-purge="${i.id}" aria-label="Excluir de vez">${ICON.trash}</button>`)).join('')}</div>` : empty('🗑️', 'A lixeira está vazia.')}
+    ${del.length ? `<div class="card list">${del.map(i => row(`<span class="grow"><b>${esc(i.title)}</b><div class="muted small">${esc(client(i.client_id)?.name || '')} · ${ymLabel(i.ym)} · excluído por ${esc(person(i.deleted_by)?.name || '—')} em ${fmtDateTime(i.deleted_at)} · some em ${Math.max(0, 30 - diffDays(today(), isoToDate(i.deleted_at)))} dias</div></span><button class="btn sm" data-res="${i.id}">Restaurar</button><button class="icon-btn" data-purge="${i.id}" aria-label="Excluir de vez">${ICON.trash}</button>`)).join('')}</div>` : empty('trash', 'A lixeira está vazia', 'Itens excluídos ficam aqui por 30 dias.')}
   </div>`;
 }
 function mountLixeira(root) {

@@ -1,17 +1,18 @@
 import { esc, today, currentYM, ymAdd, ymLabel, toDateStr, parseDate, addDays, WEEKDAYS, MONTHS, fmtDM, relDay } from '../util.js';
 import { isInfo, sectionTitle, STATUS } from '../model.js';
 import { state, client, activeClients, sectionDef } from '../store.js';
-import { ICON, statusDot, avatar, empty } from '../ui.js';
+import { ICON, statusDot, avatar, empty, ico, statusChip } from '../ui.js';
 
 const vs = { ym: null, sel: null, mode: 'month', clients: new Set(), weekStart: null };
 
 const TYPES = {
-  due: { ico: '⏰', label: 'Prazo' },
-  post: { ico: '📲', label: 'Postagem' },
-  rec: { ico: '🎬', label: 'Gravação' },
-  cap: { ico: '📸', label: 'Captação' },
-  meet: { ico: '🤝', label: 'Reunião' },
+  due: { icon: 'clock', label: 'Prazo' },
+  post: { icon: 'phone', label: 'Postagem' },
+  rec: { icon: 'film', label: 'Gravação' },
+  cap: { icon: 'camera', label: 'Captação' },
+  meet: { icon: 'users', label: 'Reunião' },
 };
+const tIco = (k, size = 14) => ico(TYPES[k].icon, size);
 
 function events() {
   const out = [];
@@ -35,9 +36,9 @@ function events() {
 }
 
 const evRow = (e) => `<div class="item" role="button" data-open-item="${e.it.id}">
-  <span class="ev-ico">${TYPES[e.type].ico}</span>
+  <span class="ev-ico">${tIco(e.type, 18)}</span>
   <div class="body"><div class="ctx"><i style="background:${e.c.color}"></i>${esc(e.c.name)} · ${TYPES[e.type].label}</div><div class="title">${esc(e.it.title)}</div>
-  <div class="sub"><span>${esc(sectionTitle(sectionDef(e.it.section), e.it.ym))}</span>${!isInfo(e.it) ? `<span>${STATUS[e.it.status]?.emoji || ''} ${STATUS[e.it.status]?.label || ''}</span>` : ''}</div></div>
+  <div class="sub"><span>${esc(sectionTitle(sectionDef(e.it.section), e.it.ym))}</span>${!isInfo(e.it) && STATUS[e.it.status] ? `<span class="lv">${statusChip(e.it.status, 14)}${STATUS[e.it.status].label}</span>` : ''}</div></div>
   <div class="right">${e.it.assignee_id ? avatar(e.it.assignee_id) : ''}</div></div>`;
 
 export function renderCalendario() {
@@ -65,10 +66,10 @@ export function renderCalendario() {
       if (i >= 35 && d.getMonth() !== m - 1) break;
       const list = byDay[ds] || [];
       const dots = list.slice(0, 6).map(e => `<i style="background:${e.c.color}"></i>`).join('');
-      const evsHtml = list.slice(0, 3).map(e => `<div class="cal-ev" style="--c:${e.c.color}">${TYPES[e.type].ico} ${esc(e.it.title)}</div>`).join('') + (list.length > 3 ? `<div class="more">+${list.length - 3}</div>` : '');
-      cells.push(`<button class="cal-day ${d.getMonth() !== m - 1 ? 'out' : ''} ${ds === t ? 'today' : ''} ${ds === vs.sel ? 'sel' : ''}" data-day="${ds}"><span class="n">${d.getDate()}</span><span class="dots">${dots}</span>${list.length > 6 ? `<span class="more">+${list.length - 6}</span>` : ''}<span class="evs">${evsHtml}</span></button>`);
+      const evsHtml = list.slice(0, 3).map(e => `<div class="cal-ev" style="--c:${e.c.color}">${tIco(e.type, 11)} ${esc(e.it.title)}</div>`).join('') + (list.length > 3 ? `<div class="more">+${list.length - 3}</div>` : '');
+      cells.push(`<button class="cal-day ${d.getDay() % 6 === 0 ? 'wk' : ''} ${d.getMonth() !== m - 1 ? 'out' : ''} ${ds === t ? 'today' : ''} ${ds === vs.sel ? 'sel' : ''}" data-day="${ds}"><span class="n">${d.getDate()}</span><span class="dots">${dots}</span>${list.length > 6 ? `<span class="more">+${list.length - 6}</span>` : ''}<span class="evs">${evsHtml}</span></button>`);
     }
-    grid = `<div class="card cal"><div class="cal-grid">${WEEKDAYS.map(w => `<div class="cal-wd">${w}</div>`).join('')}${cells.join('')}</div></div>`;
+    grid = `<div class="card cal"><div class="cal-grid">${WEEKDAYS.map((w, i) => `<div class="cal-wd ${i % 6 === 0 ? 'wk' : ''}">${w}</div>`).join('')}${cells.join('')}</div></div>`;
   }
 
   let list = '';
@@ -87,7 +88,7 @@ export function renderCalendario() {
 
   const title = vs.mode === 'month' ? ymLabel(vs.ym) : `Semana de ${fmtDM(vs.weekStart)} a ${fmtDM(addDays(vs.weekStart, 6))}`;
   return `<div class="container">
-    <div class="page-head"><div><h1>Calendário</h1><div class="sub">${Object.entries(TYPES).map(([k, v]) => `${v.ico} ${v.label}`).join(' · ')}</div></div></div>
+    <div class="page-head"><div><h1>Calendário</h1><div class="sub cal-legend">${Object.entries(TYPES).map(([k, v]) => `<span>${tIco(k, 14)}${v.label}</span>`).join('')}</div></div></div>
     <div class="row wrap" style="justify-content:space-between">
       <div class="month-switch"><button data-nav="-1" aria-label="Anterior">${ICON.chevL}</button><span class="lbl">${title}</span><button data-nav="1" aria-label="Próximo">${ICON.chevR}</button></div>
       <div class="row"><button class="chip ${vs.mode === 'month' ? 'on' : ''}" data-mode="month">Mês</button><button class="chip ${vs.mode === 'week' ? 'on' : ''}" data-mode="week">Semana</button><button class="chip" data-today>Hoje</button></div>

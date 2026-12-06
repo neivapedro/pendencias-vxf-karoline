@@ -25,19 +25,24 @@ export function renderHoje() {
   return `<div class="container">
     <div class="page-head"><div><h1>${hello}, ${esc(first)}</h1><div class="sub">${WEEKDAYS[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()]}</div></div></div>
     ${state.demo ? `<div class="banner">Modo demonstração: os dados ficam só neste aparelho. Em Ajustes você troca de pessoa para testar.</div>` : ''}
-    <div class="spacer"></div>
+    <div class="hoje-grid">
+    <aside class="hoje-side">
     <div class="kpis">
       <div class="kpi ${overdue.length ? 'alert' : ''}"><div class="v">${overdue.length}</div><div class="l">Atrasadas</div></div>
-      <div class="kpi accent"><div class="v">${dueToday.length}</div><div class="l">Vencem hoje</div></div>
+      <div class="kpi ${dueToday.length ? 'warn' : ''}"><div class="v">${dueToday.length}</div><div class="l">Vencem hoje</div></div>
       <div class="kpi"><div class="v">${open.filter(it => it.status === 'cli').length}</div><div class="l">Aguardando cliente</div></div>
       <div class="kpi"><div class="v">${pend.length}</div><div class="l">Pendências abertas</div></div>
     </div>
-    <div class="card pad" style="margin-top:10px">${stackBar(counts)}${legend(counts)}</div>
+    ${open.length ? `<div class="card pad dist">${stackBar(counts)}${legend(counts)}</div>` : ''}
+    </aside>
+    <div class="hoje-main">
     ${block('Atrasadas', overdue)}
     ${block('Vencem hoje', dueToday)}
     ${block('Próximos 3 dias', soon)}
     ${block(`Aguardando cliente há ${waitingDays()}+ dias`, waiting)}
     ${block('Com você', mine)}
-    ${!overdue.length && !dueToday.length && !soon.length && !waiting.length && !mine.length ? empty('✨', 'Tudo em dia por aqui. Nada atrasado, nada vencendo.') : ''}
+    ${!overdue.length && !dueToday.length && !soon.length && !waiting.length && !mine.length ? empty('sparkle', 'Tudo em dia por aqui', 'Nada atrasado, nada vencendo nos próximos dias.') : ''}
+    </div>
+    </div>
   </div>`;
 }
