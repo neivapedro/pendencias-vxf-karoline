@@ -59,6 +59,10 @@ module.exports = async function () {
       for (const el of document.querySelectorAll(sel)) {
         const rc = el.getBoundingClientRect();
         if (!rc.width || !rc.height || rc.bottom < 0 || rc.top > innerHeight || getComputedStyle(el).visibility === 'hidden') continue;
+        // botão parcialmente escondido numa faixa que rola para o lado: é só rolar para alcançá-lo inteiro
+        let anc = el.parentElement, clip = null;
+        while (anc && anc !== document.body) { if (getComputedStyle(anc).overflowX !== 'visible') { clip = anc.getBoundingClientRect(); break; } anc = anc.parentElement; }
+        if (clip && (rc.left < clip.left - 1 || rc.right > clip.right + 1)) continue;
         const cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
         // pontos a 21px do centro (para cima/baixo/lados) precisam acertar o próprio botão
         const pts = [[cx, cy - 21], [cx, cy + 21], [cx - 21, cy], [cx + 21, cy]].filter(([x, y]) => y > 0 && y < innerHeight && x > 0 && x < innerWidth);
