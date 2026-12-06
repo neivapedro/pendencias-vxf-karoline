@@ -75,6 +75,60 @@ export function imageToDataURL(file, size = 160) {
   });
 }
 
+/* ---------- Enquadrar foto (mover e dar zoom, como no WhatsApp) ---------- */
+// Abre a imagem numa tela cheia; a pessoa arrasta e dá zoom. Devolve a imagem recortada (data URL) ou null se cancelar.
+export function cropImage(file, { size = 256, round = true, title = 'Enquadrar foto' } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Imagem inválida')); };
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const V = Math.min(window.innerWidth - 40, window.innerHeight - 260, 380);
+      const min = Math.max(V / W, V / H), max = min * 5;
+      let s = min, x = (V - W * s) / 2, y = (V - H * s) / 2;
+      const ov = document.createElement('div');
+      ov.className = 'crop-ov';
+      ov.innerHTML = `<div class="crop-top"><b>${esc(title)}</b><span>Arraste para posicionar · use dois dedos ou a barra para o zoom</span></div>
+        <div class="crop-stage ${round ? 'round' : ''}" style="width:${V}px;height:${V}px" data-stage><img src="${url}" alt="" draggable="false" data-img><i class="crop-mask"></i></div>
+        <div class="crop-zoom"><span>−</span><input type="range" min="0" max="1000" value="0" data-zoom aria-label="Zoom"><span>＋</span></div>
+        <div class="crop-actions"><button class="btn" data-cancel>Cancelar</button><button class="btn primary" data-ok>Usar foto</button></div>`;
+      document.body.appendChild(ov);
+      const im = ov.querySelector('[data-img]'), stage = ov.querySelector('[data-stage]'), zoom = ov.querySelector('[data-zoom]');
+      im.style.width = W + 'px'; im.style.height = H + 'px';
+      const clamp = () => { x = Math.min(0, Math.max(V - W * s, x)); y = Math.min(0, Math.max(V - H * s, y)); };
+      const draw = () => { clamp(); im.style.transform = `translate(${x}px, ${y}px) scale(${s})`; zoom.value = Math.round((s - min) / (max - min) * 1000); };
+      const zoomAt = (ns, cx, cy) => { ns = Math.min(max, Math.max(min, ns)); x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s; s = ns; draw(); };
+      draw();
+      // Arrastar e pinçar
+      const pts = new Map(); let last = null;
+      const local = (e) => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      const pinch = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; };
+      stage.addEventListener('pointerdown', (e) => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e)); last = pts.size === 2 ? pinch() : null; });
+      stage.addEventListener('pointermove', (e) => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId), cur = local(e); pts.set(e.pointerId, cur);
+        if (pts.size === 1) { x += cur.x - prev.x; y += cur.y - prev.y; draw(); }
+        else if (pts.size === 2) { const p = pinch(); if (last) { x += p.cx - last.cx; y += p.cy - last.cy; zoomAt(s * p.d / last.d, p.cx, p.cy); } last = p; }
+      });
+      const up = (e) => { pts.delete(e.pointerId); last = pts.size === 2 ? pinch() : null; };
+      stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+      stage.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zoomAt(s * (e.deltaY < 0 ? 1.1 : 1 / 1.1), p.x, p.y); }, { passive: false });
+      zoom.addEventListener('input', () => zoomAt(min + (max - min) * zoom.value / 1000, V / 2, V / 2));
+      const close = (val) => { ov.remove(); URL.revokeObjectURL(url); resolve(val); };
+      ov.querySelector('[data-cancel]').onclick = () => close(null);
+      ov.querySelector('[data-ok]').onclick = () => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = size;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, -x / s, -y / s, V / s, V / s, 0, 0, size, size);
+        close(cv.toDataURL('image/jpeg', 0.85));
+      };
+    };
+    img.src = url;
+  });
+}
+
 /* ---------- Status ---------- */
 export function statusDot(it, attrs = '') {
   if (isInfo(it)) return `<span class="st info" ${attrs}></span>`;

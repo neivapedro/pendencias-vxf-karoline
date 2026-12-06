@@ -4,7 +4,7 @@ import {
   state, isAdmin, updateProfile, addPerson, removeAllowed, addClient, updateClient, client, template, setSetting,
   restoreItem, purgeItem, exportBackup, importBackupDemo, demoSwitchUser, demoReset, auth, waitingDays, person, uniqueInitials,
 } from '../store.js';
-import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, clientBadge, imageToDataURL } from '../ui.js';
+import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, clientBadge, imageToDataURL, cropImage } from '../ui.js';
 import { enablePush, pushPermission, isIOS, isStandalone } from '../push.js';
 import { CONFIG } from '../config.js';
 
@@ -107,7 +107,8 @@ function editPerson(id) {
       el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); show(); });
       el.querySelector('[data-ph]').onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
-        try { photo = await imageToDataURL(f, 200); show(); } catch { toast('Não foi possível ler a imagem'); }
+        e.target.value = '';
+        try { const r = await cropImage(f, { title: 'Enquadrar foto' }); if (r) { photo = r; show(); } } catch { toast('Não foi possível ler a imagem'); }
       };
       el.querySelector('[data-ph-rm]').onclick = () => { photo = null; show(); };
       el.querySelector('[data-s]').onclick = async () => {
@@ -186,7 +187,7 @@ function editClient(id) {
       el.querySelector('[data-close]').onclick = closeSheet;
       el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); });
       el.querySelector('[data-logo]').onchange = async (e) => {
-        try { logo = await imageToDataURL(e.target.files[0]); el.querySelector('[data-logo-prev]').innerHTML = `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">`; } catch { toast('Não foi possível ler a imagem'); }
+        try { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const r = await cropImage(f, { round: false, title: 'Enquadrar logo' }); if (!r) return; logo = r; el.querySelector('[data-logo-prev]').innerHTML = `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">`; } catch { toast('Não foi possível ler a imagem'); }
       };
       el.querySelector('[data-logo-rm]')?.addEventListener('click', () => { logo = null; el.querySelector('[data-logo-prev]').innerHTML = ''; });
       el.querySelector('[data-s]').onclick = async () => {
