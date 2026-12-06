@@ -5,7 +5,7 @@ import {
   state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment,
   deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays,
 } from './store.js';
-import { ICON, avatar, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue } from './ui.js';
+import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue } from './ui.js';
 
 const statusOptions = (cur) => `<div class="status-grid">${STATUS_ORDER.map(k => {
   const s = STATUS[k];
@@ -14,7 +14,7 @@ const statusOptions = (cur) => `<div class="status-grid">${STATUS_ORDER.map(k =>
 
 const peoplePick = (cur, attr = 'data-set-assignee') => `<div class="people-pick">
   <button class="person-opt ${!cur ? 'on' : ''}" ${attr}=""><span class="av" style="--pc:var(--faint)">–</span>Ninguém</button>
-  ${state.profiles.filter(p => p.active !== false).map(p => `<button class="person-opt ${cur === p.id ? 'on' : ''}" ${attr}="${p.id}"><span class="av" style="--pc:${p.color}">${esc(p.initials)}</span>${esc(shortName(p))}</button>`).join('')}
+  ${state.profiles.filter(p => p.active !== false).map(p => `<button class="person-opt ${cur === p.id ? 'on' : ''}" ${attr}="${p.id}">${avSpan(p)}${esc(shortName(p))}</button>`).join('')}
 </div>`;
 const shortName = (p) => { const f = p.name.split(' ')[0]; return state.profiles.filter(x => x.name.split(' ')[0] === f).length > 1 ? p.name : f; };
 

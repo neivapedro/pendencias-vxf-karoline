@@ -40,10 +40,14 @@ export const logoSVG = (size = 30) => `<svg class="brand-logo" width="${size}" h
 </svg>`;
 
 /* ---------- Pessoas ---------- */
+// Miolo da bolinha: foto da pessoa, ou as iniciais quando não tem foto
+export const avInner = (p) => p?.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(p?.initials || p?.name?.[0] || '–');
+export const avSpan = (p, cls = '') => `<span class="av ${cls} ${p?.photo ? 'ph' : ''}" style="--pc:${p?.color || 'var(--faint)'}">${avInner(p)}</span>`;
+
 export function avatar(id, { size = '', text = '', at = '' } = {}) {
   const p = person(id);
   if (!p) return '';
-  return `<button class="av ${size}" style="--pc:${p.color}" data-pop-person="${p.id}" data-pop-text="${esc(text)}" data-pop-at="${esc(at)}" aria-label="${esc(p.name)}">${esc(p.initials || p.name[0])}</button>`;
+  return `<button class="av ${size} ${p.photo ? 'ph' : ''}" style="--pc:${p.color}" data-pop-person="${p.id}" data-pop-text="${esc(text)}" data-pop-at="${esc(at)}" aria-label="${esc(p.name)}">${avInner(p)}</button>`;
 }
 
 /* ---------- Cliente: logo ou inicial ---------- */
@@ -155,7 +159,7 @@ export function showPersonPop(btn) {
   const el = document.createElement('div');
   el.className = 'pop';
   const text = btn.dataset.popText, at = btn.dataset.popAt;
-  el.innerHTML = `<b>${esc(p.name)}</b>${text ? esc(text) : ''}${at ? `<div style="opacity:.75">${fmtDateTime(at)}</div>` : ''}`;
+  el.innerHTML = `${p.photo ? `<img class="pop-ph" src="${esc(p.photo)}" alt="">` : ''}<b>${esc(p.name)}</b>${text ? esc(text) : ''}${at ? `<div style="opacity:.75">${fmtDateTime(at)}</div>` : ''}`;
   document.body.appendChild(el);
   const r = btn.getBoundingClientRect();
   const w = el.offsetWidth;

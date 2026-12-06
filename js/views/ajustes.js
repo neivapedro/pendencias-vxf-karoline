@@ -91,19 +91,29 @@ function changePassword() {
 /* ---------- Pessoas ---------- */
 function editPerson(id) {
   const p = person(id);
-  let color = p.color;
+  let color = p.color, photo = p.photo || null;
+  const prev = () => `<span class="av xxl ${photo ? 'ph' : ''}" style="--pc:${color}">${photo ? `<img src="${photo}" alt="">` : esc(p.initials)}</span>`;
   openSheet(() => `<div class="sheet-head"><h2 class="grow">${id === state.me.id ? 'Meu perfil' : esc(p.name)}</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <div class="row" style="gap:14px;margin-bottom:14px"><div data-ph-prev>${prev()}</div>
+      <div class="grow"><b>Foto</b><div class="muted small">Aparece na sua bolinha, no topo e em tudo que você fizer no app.</div>
+        <div class="row" style="margin-top:8px"><label class="btn sm">${photo ? 'Trocar foto' : 'Escolher foto'}<input type="file" accept="image/*" hidden data-ph></label><button class="btn sm danger ${photo ? '' : 'hidden'}" data-ph-rm>Remover</button></div></div></div>
     <label class="field"><span>Nome completo</span><input class="input" data-n value="${esc(p.name)}"></label>
-    <label class="field"><span>Iniciais da bolinha (até 2 letras)</span><input class="input" data-i maxlength="2" value="${esc(p.initials)}"></label>
+    <label class="field"><span>Iniciais (aparecem quando não há foto)</span><input class="input" data-i maxlength="2" value="${esc(p.initials)}"></label>
     <div class="field"><span>Cor</span><div class="chips">${PERSON_COLORS.map(c => `<button class="chip ${c === color ? 'on' : ''}" data-c="${c}"><i style="background:${c}"></i></button>`).join('')}</div></div>
     <button class="btn primary block" data-s>Salvar</button>`, {
     onMount: (el, sheet) => {
       el.querySelector('[data-close]').onclick = closeSheet;
-      el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); });
+      const show = () => { el.querySelector('[data-ph-prev]').innerHTML = prev(); el.querySelector('[data-ph-rm]').classList.toggle('hidden', !photo); };
+      el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); show(); });
+      el.querySelector('[data-ph]').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try { photo = await imageToDataURL(f, 200); show(); } catch { toast('Não foi possível ler a imagem'); }
+      };
+      el.querySelector('[data-ph-rm]').onclick = () => { photo = null; show(); };
       el.querySelector('[data-s]').onclick = async () => {
         const name = el.querySelector('[data-n]').value.trim(); const ini = el.querySelector('[data-i]').value.trim().toUpperCase();
         if (!name) return;
-        await updateProfile(id, { name, initials: ini || uniqueInitials(name, id), color });
+        await updateProfile(id, { name, initials: ini || uniqueInitials(name, id), color, photo });
         closeSheet(); toast('Salvo');
       };
     },

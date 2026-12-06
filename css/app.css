@@ -570,3 +570,9 @@ textarea.input { resize: vertical; min-height: 80px; }
 .kcard-f .sub { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--muted); }
 .kcard.dragging { opacity: .35; }
 .kghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; box-shadow: 0 14px 34px rgba(0,0,0,.35); cursor: grabbing; }
+
+/* Foto na bolinha */
+.av.ph { background: var(--card-2); padding: 0; overflow: hidden; }
+.av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.av.xxl { width: 72px; height: 72px; font-size: 24px; border-width: 3px; }
+.pop .pop-ph { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 6px; }

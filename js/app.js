@@ -2,7 +2,7 @@
 import { CONFIG, DEMO } from './config.js';
 import { esc } from './util.js';
 import { state, init, onChange, emit, auth, loadRemote, unreadCount, item } from './store.js';
-import { ICON, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
+import { ICON, avInner, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
 import { ymLabel } from './util.js';
 import { openItem, quickStatus, quickAdd, openNotifications, openSearch } from './sheets.js';
 import { renderHoje } from './views/hoje.js';
@@ -73,7 +73,8 @@ function updateChrome() {
   const dot = app.querySelector('[data-bell-count]');
   dot.textContent = n > 9 ? '9+' : n; dot.classList.toggle('hidden', !n);
   const me = app.querySelector('[data-me]');
-  me.style.setProperty('--pc', state.me.color); me.textContent = state.me.initials;
+  me.style.setProperty('--pc', state.me.color); me.classList.toggle('ph', !!state.me.photo);
+  const meHtml = avInner(state.me); if (me.innerHTML !== meHtml) me.innerHTML = meHtml;
 }
 
 let lastRouteKey = '';

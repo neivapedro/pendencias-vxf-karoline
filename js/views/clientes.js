@@ -1,7 +1,7 @@
 import { esc, currentYM, ymLabel, ymAdd, ymName, today } from '../util.js';
 import { STATUS, isOpen, isInfo, dueState, clientHealth, countByStatus, isPendencia, monthStats, daysOpen, dailyPct, sectionTitle, sectionNum, statusIcon } from '../model.js';
 import { state, activeClients, waitingDays, isAdmin, monthItems, template, person } from '../store.js';
-import { stackBar, healthBadge, empty, clientBadge, statusChip } from '../ui.js';
+import { stackBar, healthBadge, empty, clientBadge, statusChip, avSpan } from '../ui.js';
 
 const vs = { tab: 'contas' };
 const ORDER = ['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'];
@@ -110,7 +110,7 @@ function renderGeral(clients) {
   const load = {};
   for (const r of rows) for (const i of r.open.filter(isPendencia)) { const k = i.assignee_id || '—'; load[k] = (load[k] || 0) + 1; }
   const lr = Object.entries(load).sort((a, b) => b[1] - a[1]); const lm = Math.max(1, ...lr.map(x => x[1]));
-  const loadHtml = lr.length ? `<div class="hbars">${lr.map(([id, n]) => { const p = person(id); return `<div class="hbar-row"><div class="hbar-lbl">${p ? `<span class="av" style="--pc:${p.color}">${esc(p.initials)}</span><span class="ellipsis">${esc(p.name)}</span>` : '<span class="av" style="--pc:var(--faint)">–</span><span class="muted">Sem responsável</span>'}</div><div class="hbar-track"><div class="hbar" tabindex="0" style="width:${n / lm * 100}%;background:var(--accent)" data-tip="${tip(`${p ? p.name : 'Sem responsável'}\n${n} pendência(s)`)}"></div><b class="hbar-val">${n}</b></div></div>`; }).join('')}</div>` : '<div class="muted small">Nenhuma pendência em aberto. 🎉</div>';
+  const loadHtml = lr.length ? `<div class="hbars">${lr.map(([id, n]) => { const p = person(id); return `<div class="hbar-row"><div class="hbar-lbl">${p ? `${avSpan(p)}<span class="ellipsis">${esc(p.name)}</span>` : '<span class="av" style="--pc:var(--faint)">–</span><span class="muted">Sem responsável</span>'}</div><div class="hbar-track"><div class="hbar" tabindex="0" style="width:${n / lm * 100}%;background:var(--accent)" data-tip="${tip(`${p ? p.name : 'Sem responsável'}\n${n} pendência(s)`)}"></div><b class="hbar-val">${n}</b></div></div>`; }).join('')}</div>` : '<div class="muted small">Nenhuma pendência em aberto. 🎉</div>';
 
   const card = (t, s, b, cls = '') => `<section class="card chart ${cls}"><header class="chart-h"><div><h3>${t}</h3><div class="chart-sub">${s}</div></div></header>${b}</section>`;
   return `<div class="dash bento">

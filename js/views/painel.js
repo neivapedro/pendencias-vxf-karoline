@@ -2,7 +2,7 @@
 import { esc, ymLabel, ymAdd, ymName, isoToDate, today, toDateStr, diffDays, fmtDM, MONTHS_SHORT } from '../util.js';
 import { STATUS, isInfo, isOpen, isPendencia, dueState, daysOpen, monthStats, sectionTitle, sectionNum } from '../model.js';
 import { state, client, template, monthItems, person, waitingDays } from '../store.js';
-import { empty, statusChip } from '../ui.js';
+import { empty, statusChip, avSpan } from '../ui.js';
 
 const ORDER = ['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'];
 // Texto dentro de um bloco colorido: branco ou quase preto conforme a luminância
@@ -106,7 +106,7 @@ export function renderPainel(clientId, ym) {
   const pMax = Math.max(1, ...pRows.map(r => r[1]));
   const pHtml = pRows.length ? `<div class="hbars">${pRows.map(([id, n]) => { const p = person(id); return `
     <div class="hbar-row">
-      <div class="hbar-lbl">${p ? `<span class="av" style="--pc:${p.color}">${esc(p.initials)}</span><span class="ellipsis">${esc(p.name)}</span>` : '<span class="av" style="--pc:var(--faint)">–</span><span class="ellipsis muted">Sem responsável</span>'}</div>
+      <div class="hbar-lbl">${p ? `${avSpan(p)}<span class="ellipsis">${esc(p.name)}</span>` : '<span class="av" style="--pc:var(--faint)">–</span><span class="ellipsis muted">Sem responsável</span>'}</div>
       <div class="hbar-track"><div class="hbar" tabindex="0" style="width:${n / pMax * 100}%;background:var(--accent)" data-tip="${tip(`${p ? p.name : 'Sem responsável'}\n${n} pendência(s) em aberto`)}"></div><b class="hbar-val">${n}</b></div>
     </div>`; }).join('')}</div>` : `<div class="muted small">Nenhuma pendência em aberto. 🎉</div>`;
   const pCard = card('Pendências por responsável', 'Itens em aberto (sem contar os não iniciados)', pHtml, pRows.length ? table(['Responsável', 'Pendências'], pRows.map(([id, n]) => [esc(person(id)?.name || 'Sem responsável'), n])) : '');
