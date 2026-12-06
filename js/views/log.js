@@ -33,7 +33,7 @@ export function renderLog() {
   }).join('');
 
   return `<div class="container">
-    <div class="page-head"><div><h1>Log</h1><div class="sub">Tudo o que foi feito, por quem e quando. Ninguém edita nem apaga.</div></div></div>
+    <div class="page-head"><div><h1>Log</h1></div></div>
     <div class="chips filter-pills">${Object.entries(FILTERS).map(([k, f]) => {
       const cur = f.options().find(o => o[0] === vs[k]);
       return `<button class="chip pill ${vs[k] !== f.def ? 'on' : ''}" data-lf="${k}">${esc(cur ? cur[1] : f.options()[0][1])}${ICON.chevD.replace('<svg', '<svg width="14" height="14"')}</button>`;

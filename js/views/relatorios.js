@@ -14,7 +14,7 @@ export function renderRelatorios() {
   const list = ids(vs.scope).filter(id => client(id));
   const preview = list.map(id => { const c = client(id); const st = monthStats(monthItems(id, vs.ym)); return `<div class="list-row">${clientBadge(c, 30)}<span class="grow">${esc(c.name)}</span><span class="muted small">${st.total ? `${st.pct}% · ${st.open} em aberto${st.overdue ? ` · <span style="color:var(--danger)">${st.overdue} atrasadas</span>` : ''}` : 'mês não iniciado'}</span></div>`; }).join('');
   return `<div class="container">
-    <div class="page-head"><div><h1>Relatórios</h1><div class="sub">PDF com cara de dashboard ou texto pronto para o WhatsApp</div></div></div>
+    <div class="page-head"><div><h1>Relatórios</h1></div></div>
     <div class="card pad">
       <label class="field"><span>Clientes</span><select class="input" data-r="scope"><option value="all">Todos os clientes</option>${activeClients().map(c => `<option value="${c.id}" ${vs.scope === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label class="field"><span>Mês</span><input type="month" class="input" data-r="ym" value="${vs.ym}"></label>

@@ -861,3 +861,6 @@ body.sheet-open #view { transform: scale(.97); filter: brightness(.92); }
 }
 @media (max-width: 420px) { .tabs-bar .tabs button { padding: 7px 11px; } .tabs-bar .btn.sm { padding: 7px 10px; } }
 .sec-head { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* iPhone: campos de mês/data não passam da largura do cartão */
+input[type="month"].input, input[type="date"].input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; min-height: 48px; }
+input[type="month"].input::-webkit-date-and-time-value, input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
