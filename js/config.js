@@ -8,7 +8,7 @@
 // ONLINE = true  → login por e-mail e dados sincronizados entre todos.
 // Também dá para forçar a demonstração abrindo o link com ?demo
 export const CONFIG = {
-  ONLINE: false,
+  ONLINE: true,
   SUPABASE_URL: 'https://dqxpiyjdwwrcwkcuuyys.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_C3h222kH6rRIV1K7p2TNIA_TWNTU3h3',
   VAPID_PUBLIC_KEY: 'BP0ONir-WP30mDUG7_gsYN_EAw0J-p_WSyBVZ4l51bBukAqn-_rGmlvoke_ruLmNX350OsXPn7l4cuEhpB1K2Qk',
