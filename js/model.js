@@ -1,5 +1,5 @@
 // Regras do negócio: status, modelo das 16 seções, mês, prazos, saúde.
-import { uid, nowISO, today, diffDays, parseDate, toDateStr, ymName, ymAdd, isoToDate, addDays } from './util.js';
+import { uid, stableId, nowISO, today, diffDays, parseDate, toDateStr, ymName, ymAdd, isoToDate, addDays } from './util.js';
 
 export const STATUS = {
   ok:    { key: 'ok',    emoji: '🟢', label: 'Concluído',             short: 'Concluído',      color: '#3E9E68' },
@@ -90,28 +90,30 @@ export function dueState(it) {
 export const waitingAlert = (it, threshold) => isOpen(it) && it.status === 'cli' && daysOpen(it) >= threshold;
 
 // Cria os itens de um mês a partir do modelo
-export function buildMonthItems({ client, ym, template, userId, carryFrom = [] }) {
+export function buildMonthItems({ client, ym, template, userId, carryFrom = [], salt = '' }) {
   const items = [];
   const now = nowISO();
   const hidden = new Set(client.hidden_sections || []);
+  // id fixo por cliente + mês + tópico + posição: criar o mesmo mês duas vezes gera os MESMOS ids (o banco recusa a cópia)
+  const idOf = (...parts) => stableId([client.id, ym, salt, ...parts].join('|'));
   for (const sec of template) {
     if (hidden.has(sec.n)) continue;
     let pos = 0;
     const base = { client_id: client.id, ym, section: sec.n, created_by: userId, created_at: now, updated_by: userId, updated_at: now };
     if (sec.type === 'periodos') {
       for (const p of storyPeriods(ym)) {
-        items.push({ ...base, id: uid(), kind: 'periodo', title: `${p.start.slice(8, 10)}/${p.start.slice(5, 7)} a ${p.end.slice(8, 10)}/${p.end.slice(5, 7)}`, status: 'nao', period_start: p.start, period_end: p.end, position: pos++ });
+        items.push({ ...base, id: idOf(sec.n, 'periodo', p.start), kind: 'periodo', title: `${p.start.slice(8, 10)}/${p.start.slice(5, 7)} a ${p.end.slice(8, 10)}/${p.end.slice(5, 7)}`, status: 'nao', period_start: p.start, period_end: p.end, position: pos++ });
       }
       continue;
     }
     for (const t of sec.items) {
-      if (typeof t === 'string') items.push({ ...base, id: uid(), kind: 'etapa', title: fillMonth(t, ym), status: 'nao', position: pos++ });
-      else items.push({ ...base, id: uid(), kind: 'info', title: fillMonth(t.t, ym), input_type: t.input, value: '', status: null, position: pos++ });
+      if (typeof t === 'string') items.push({ ...base, id: idOf(sec.n, 'etapa', pos), kind: 'etapa', title: fillMonth(t, ym), status: 'nao', position: pos++ });
+      else items.push({ ...base, id: idOf(sec.n, 'info', pos), kind: 'info', title: fillMonth(t.t, ym), input_type: t.input, value: '', status: null, position: pos++ });
     }
   }
   // Pendências abertas do mês anterior
   for (const old of carryFrom) {
-    items.push({ ...old, id: uid(), ym, carried_from: old.ym, carried_to: null, position: 1000 + (old.position || 0), updated_at: now, updated_by: userId });
+    items.push({ ...old, id: idOf('veio', old.id), ym, carried_from: old.ym, carried_to: null, position: 1000 + (old.position || 0), updated_at: now, updated_by: userId });
   }
   return items;
 }

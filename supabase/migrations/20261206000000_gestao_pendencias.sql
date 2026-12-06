@@ -202,7 +202,7 @@ create trigger gp_guard_profiles before update on public.gp_profiles for each ro
 create or replace function public.gp_guard_items() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.gp_is_admin() and (new.deleted_at is distinct from old.deleted_at) then
+  if auth.uid() is not null and not public.gp_is_admin() and (new.deleted_at is distinct from old.deleted_at) then
     raise exception 'Só a administradora pode excluir';
   end if;
   return new;
@@ -377,6 +377,26 @@ begin
     update public.gp_items set title = regexp_replace(title, '\m' || m || '\M', initcap(m), 'g') where title ~ ('\m' || m || '\M');
   end loop;
 end $$;
+
+-- Itens duplicados (o mesmo mês criado duas vezes ao mesmo tempo): as cópias idênticas que
+-- ninguém mexeu vão para a lixeira (dá para restaurar por 30 dias). Itens com histórico ou
+-- comentário nunca são removidos. Pode rodar quantas vezes for preciso.
+with grupos as (
+  select i.id,
+         row_number() over (
+           partition by i.client_id, i.ym, i.section, i.kind, i.title, coalesce(i.position, -1),
+                        coalesce(i.period_start::text, ''), coalesce(i.carried_from, '')
+           order by (exists (select 1 from public.gp_logs l where l.item_id = i.id)
+                     or exists (select 1 from public.gp_comments c where c.item_id = i.id)) desc,
+                    i.created_at, i.id) as n,
+         (exists (select 1 from public.gp_logs l where l.item_id = i.id)
+          or exists (select 1 from public.gp_comments c where c.item_id = i.id)) as mexido
+  from public.gp_items i
+  where i.deleted_at is null
+)
+update public.gp_items i set deleted_at = now()
+from grupos g
+where g.id = i.id and g.n > 1 and not g.mexido;
 
 -- Faz a API do Supabase reler a estrutura das tabelas (evita "coluna não encontrada" depois de mudanças)
 notify pgrst, 'reload schema';

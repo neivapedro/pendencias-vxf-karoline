@@ -130,8 +130,15 @@ export async function loadRemote(user) {
   // Cria o perfil de quem já tinha conta no projeto (outros apps) e foi liberado pela Karoline
   try { await sb.rpc('gp_entrar'); } catch (e) { console.warn('gp_entrar', e); }
   const db = {};
+  // Se pendências, clientes ou pessoas não carregarem, o app NÃO abre vazio (senão alguém poderia "iniciar" de novo um mês que já existe)
+  const ESSENCIAIS = ['profiles', 'clients', 'items'];
   for (const t of TABLES) {
-    try { db[t] = await remote.fetchAll(t); } catch (e) { console.warn('Falha ao carregar', t, e); db[t] = []; }
+    try { db[t] = await remote.fetchAll(t); }
+    catch (e) {
+      console.warn('Falha ao carregar', t, e);
+      if (ESSENCIAIS.includes(t)) throw new Error('Não foi possível carregar os dados. Verifique a internet e tente de novo.');
+      db[t] = [];
+    }
   }
   hydrate(db);
   state.me = state.profiles.find(p => p.id === user.id) || null;
@@ -357,16 +364,51 @@ export async function addComment(itemId, body) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') || '\\b\\B';
 
 /* ---------------- Mês ---------------- */
-export async function createMonth(clientId, ym, { carry = true } = {}) {
+// Um mês só pode ser criado UMA vez por cliente (mesmo com toque duplo, dois aparelhos ou internet lenta)
+const creating = new Map();
+export function createMonth(clientId, ym, opts) {
+  const key = clientId + '|' + ym;
+  if (creating.has(key)) return creating.get(key);
+  const job = createMonthOnce(clientId, ym, opts).finally(() => creating.delete(key));
+  creating.set(key, job);
+  return job;
+}
+// Busca no servidor as pendências de um mês e junta às que já estão na tela
+async function pullMonth(clientId, ym) {
+  const { data, error } = await sb.from(P('items')).select('*').eq('client_id', clientId).eq('ym', ym);
+  if (error) throw error;
+  for (const r of data) { const i = state.items.findIndex(x => x.id === r.id); if (i >= 0) state.items[i] = { ...state.items[i], ...r }; else state.items.push(r); }
+  emit();
+  return data;
+}
+async function createMonthOnce(clientId, ym, { carry = true } = {}) {
   const c = client(clientId);
+  if (monthItems(clientId, ym).length) return [];
+  // O servidor já tem este mês? (a tela pode estar desatualizada ou outra pessoa acabou de criar)
+  if (!DEMO && (await pullMonth(clientId, ym)).some(i => !i.deleted_at)) return [];
   const prevYm = state.items.filter(i => i.client_id === clientId && i.ym < ym && !i.deleted_at).map(i => i.ym).sort().pop();
   const carryFrom = carry && prevYm ? state.items.filter(i => i.client_id === clientId && i.ym === prevYm && isOpen(i) && i.status !== 'nao') : [];
-  const items = buildMonthItems({ client: c, ym, template: clientSections(c), userId: state.me.id, carryFrom });
-  state.items.push(...items);
+  // Os ids são fixos (cliente + mês + tópico + posição): se dois toques/aparelhos criarem o mesmo mês,
+  // as duas tentativas geram os MESMOS ids e o banco aceita só uma (chave primária).
+  // "gen" só muda se o mês já existiu e foi todo para a lixeira (para não colidir com os itens da lixeira).
+  const gen = state.items.filter(i => i.client_id === clientId && i.ym === ym).length;
+  let items = null;
+  for (let tries = 0; tries < 3 && !items; tries++) {
+    const built = buildMonthItems({ client: c, ym, template: clientSections(c), userId: state.me.id, carryFrom, salt: gen || tries ? `${gen}.${tries}` : '' });
+    if (DEMO || !built.length) { items = built; break; }
+    try { await backend().insert('items', built); items = built; }
+    catch (e) {
+      if (!(e?.code === '23505' || /duplicate|unique/i.test(e?.message || ''))) throw e;
+      // Outra tentativa criou este mês ao mesmo tempo: só carrega o que ela criou
+      if ((await pullMonth(clientId, ym)).some(i => !i.deleted_at)) return [];
+    }
+  }
+  if (!items) throw new Error('Não foi possível iniciar o mês. Tente de novo.');
+  for (const it of items) { const i = state.items.findIndex(x => x.id === it.id); if (i >= 0) state.items[i] = it; else state.items.push(it); }
   const carriedIds = carryFrom.map(i => i.id);
   state.items.forEach(i => { if (carriedIds.includes(i.id)) i.carried_to = ym; });
   emit();
-  await backend().insert('items', items);
+  if (DEMO) await backend().insert('items', items);
   if (carriedIds.length) await backend().update('items', carriedIds, { carried_to: ym });
   await writeLogs([{ client_id: clientId, item_id: null, ym, section: null, item_title: null, action: 'iniciou o mês', field: null, old_value: null, new_value: carriedIds.length ? `${carriedIds.length} pendência(s) vieram do mês anterior` : 'mês criado a partir do modelo' }]);
   return items;
