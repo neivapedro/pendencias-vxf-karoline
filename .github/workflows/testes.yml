@@ -1,0 +1,50 @@
+# Testes automáticos: rodam a cada publicação. Se algo quebrar, aparece um X vermelho no commit.
+#  - banco: aplica as migrações (duas vezes) num Postgres de teste e confere as regras de acesso
+#  - app: abre o app em vários "aparelhos" (computador e iPhone) com um banco simulado e testa
+#    tempo real entre aparelhos, uso sem internet, edição simultânea, meses, lote, foco,
+#    indicadores, PDF, acessibilidade e todos os botões de todas as telas
+name: Testes
+
+on:
+  push:
+    branches: [main, claude/sleepy-franklin-rarrd6]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  banco:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: teste
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/sql/run.sh
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instala o navegador de teste
+        working-directory: tests
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Roda os testes
+        working-directory: tests
+        run: node run.js

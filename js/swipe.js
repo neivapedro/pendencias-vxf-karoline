@@ -79,8 +79,9 @@ export function initSwipe() {
     reset(el);
     if (sec) { if (dx <= -LIMIT) el.dispatchEvent(new CustomEvent('swipe-left')); return; }
     if (dx >= LIMIT && it.status !== 'ok') {
+      haptic(18, el); // resposta na hora, antes de gravar
       await updateItem(it.id, { status: 'ok' });
-      haptic(18); toast(`Concluído: ${it.title}`, { status: 'ok' });
+      toast(`Concluído: ${it.title}`, { status: 'ok' });
     } else if (dx <= -LIMIT) quickStatus(it.id);
   };
 

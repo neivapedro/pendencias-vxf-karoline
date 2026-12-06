@@ -1,8 +1,9 @@
 // Painel (BI) de um cliente: leitura rápida do mês daquela conta.
 import { esc, ymLabel, ymAdd, ymName, isoToDate, today, toDateStr, diffDays, fmtDM, MONTHS_SHORT } from '../util.js';
-import { STATUS, isInfo, isOpen, isPendencia, dueState, daysOpen, monthStats, sectionTitle, sectionNum } from '../model.js';
-import { state, client, template, monthItems, person, waitingDays, clientSections } from '../store.js';
+import { STATUS, isInfo, isOpen, isPendencia, dueState, daysOpen, monthStats, sectionTitle, sectionNum, indicators } from '../model.js';
+import { state, client, template, monthItems, person, waitingDays, clientSections, needMonthLogs, sectionDef } from '../store.js';
 import { empty, statusChip, avSpan } from '../ui.js';
+import { bind } from '../ui.js';
 
 const ORDER = ['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'];
 // Texto dentro de um bloco colorido: branco ou quase preto conforme a luminância
@@ -131,7 +132,32 @@ export function renderPainel(clientId, ym) {
   const attHtml = attention.length ? `<div class="att">${attention.map(i => `<button class="att-row" data-open-item="${i.id}"><i style="background:${STATUS[i.status].color}"></i><span class="grow ellipsis">${esc(i.title)}</span><span class="tag ${dueState(i) === 'overdue' ? 'overdue' : 'wait'}">${dueState(i) === 'overdue' ? `atrasado ${-diffDays(i.due_date, today())}d` : `cliente ${daysOpen(i)}d`}</span></button>`).join('')}</div>` : `<div class="muted small">Nada atrasado nem parado com o cliente. ✨</div>`;
   const attCard = card('Atenção agora', 'Atrasadas e paradas com o cliente', attHtml);
 
-  return `<div class="dash bento">${hero}${tiles}${statusCard}${attCard}${burnCard}${secCard}${pCard}${aCard}${hCard.replace('chart b-half', 'chart b-full')}</div>`;
+  /* ---------- Indicadores de gestão ---------- */
+  const logsSt = needMonthLogs(clientId, ym);
+  const ind = indicators(all, state.logs.filter(l => l.client_id === clientId));
+  const indCard = card('Indicadores de gestão', logsSt === 'loading' ? 'Carregando o histórico do mês…' : 'Prazo, espera do cliente e onde o fluxo emperra', indicatorsHtml(ind, prev, ym, clientId), indicatorsData(ind, ym, clientId), 'b-full');
+
+  return `<div class="dash bento">${hero}${tiles}${indCard}${statusCard}${attCard}${burnCard}${secCard}${pCard}${aCard}${hCard.replace('chart b-half', 'chart b-full')}</div>`;
+}
+
+const dias = (d) => d === null || d === undefined ? '–' : d < 1 ? `${Math.max(1, Math.round(d * 24))} h` : `${d.toFixed(1).replace('.', ',')} d`;
+function indicatorsHtml(ind, prev, ym, clientId) {
+  const slow = ind.sections.slice(0, 3);
+  const sMax = Math.max(1, ...slow.map(x => x.avg));
+  return `<div class="tiles ind-tiles">
+      ${tile('Entregas no prazo', ind.onTime.pct === null ? '–' : `${ind.onTime.pct}%`, `<span class="delta flat">${ind.onTime.n ? `${ind.onTime.ok} de ${ind.onTime.n} concluídas com prazo` : 'nenhuma concluída com prazo'}</span>`, ind.onTime.pct !== null && ind.onTime.pct < 70 ? 'warn' : '')}
+      ${tile('Espera média do cliente', dias(ind.wait.avg), `<span class="delta flat">${ind.wait.n ? `${ind.wait.n} ${ind.wait.n === 1 ? 'item esperou' : 'itens esperaram'} · maior: ${dias(ind.wait.max)}` : 'nada parado com o cliente'}</span>`)}
+      ${tile('Passaram p/ o mês seguinte', ind.carriedOut, `<span class="delta flat">${prev ? `${prev.carriedOut} em ${ymName(ymAdd(ym, -1))}` : 'pendências não resolvidas no mês'}</span>`, ind.carriedOut >= 5 ? 'warn' : '')}
+    </div>
+    <div class="ind-sub">Tópicos mais lentos (dias da inclusão até concluir)</div>
+    ${slow.length ? `<div class="hbars">${slow.map(x => `<div class="hbar-row"><div class="hbar-lbl"><span class="sec-num">${secLabel(clientId, x.n)}</span><span class="ellipsis">${esc(sectionTitle(sectionDef(x.n), ym))}</span></div><div class="hbar-track"><div class="hbar" tabindex="0" style="width:${x.avg / sMax * 100}%;background:var(--accent)" data-tip="${tip(`${sectionTitle(sectionDef(x.n), ym)}\nmédia ${dias(x.avg)} · ${x.count} concluído(s)`)}"></div><b class="hbar-val">${dias(x.avg)}</b></div></div>`).join('')}</div>` : '<div class="muted small">Ainda não há itens concluídos neste mês.</div>'}`;
+}
+const secLabel = (clientId, n) => clientSections(clientId).find(s => s.n === n)?.num || sectionNum(n);
+function indicatorsData(ind, ym, clientId) {
+  const ppl = Object.entries(ind.onTime.byPerson).map(([id, v]) => [esc(person(id)?.name || 'Sem responsável'), `${v.ok}/${v.n}`, `${Math.round(v.ok / v.n * 100)}%`]);
+  return (ppl.length ? table(['Responsável', 'No prazo', '%'], ppl) : '')
+    + (ind.wait.list.length ? table(['Esperou o cliente', 'Tempo'], ind.wait.list.slice(0, 10).map(w => [esc(w.it.title), dias(w.days)])) : '')
+    + (ind.sections.length ? table(['Tópico', 'Média', 'Concluídos'], ind.sections.map(x => [`${secLabel(clientId, x.n)} ${esc(sectionTitle(sectionDef(x.n), ym))}`, dias(x.avg), x.count])) : '');
 }
 
 function tile(label, value, sub, cls = '') {
@@ -205,11 +231,11 @@ export function mountPainel(root) {
       tipEl.style.transform = x > 60 ? 'translateX(calc(-100% - 10px))' : 'translateX(10px)';
     };
     const fromEvent = (e) => { const r = hit.getBoundingClientRect(); return Math.round((e.clientX - r.left) / r.width * (last - 1)); };
-    hit.addEventListener('pointermove', (e) => show(fromEvent(e)));
-    hit.addEventListener('pointerdown', (e) => show(fromEvent(e)));
-    hit.addEventListener('pointerleave', () => cross.classList.add('hidden'));
-    hit.addEventListener('focus', () => show(idx));
-    hit.addEventListener('blur', () => cross.classList.add('hidden'));
-    hit.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') show(idx - 1); if (e.key === 'ArrowRight') show(idx + 1); });
+    bind(hit, 'pointermove', (e) => show(fromEvent(e)));
+    bind(hit, 'pointerdown', (e) => show(fromEvent(e)));
+    bind(hit, 'pointerleave', () => cross.classList.add('hidden'));
+    bind(hit, 'focus', () => show(idx));
+    bind(hit, 'blur', () => cross.classList.add('hidden'));
+    bind(hit, 'keydown', (e) => { if (e.key === 'ArrowLeft') show(idx - 1); if (e.key === 'ArrowRight') show(idx + 1); });
   }
 }

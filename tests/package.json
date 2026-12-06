@@ -1,0 +1,11 @@
+{
+  "name": "gestao-pendencias-testes",
+  "private": true,
+  "description": "Testes automáticos do app (vários aparelhos, sem internet, conflito, meses, lote, visual, todos os botões)",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

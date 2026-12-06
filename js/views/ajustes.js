@@ -6,6 +6,7 @@ import {
   activeClients, clientsOfEmail, setPersonClients,
 } from '../store.js';
 import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, clientBadge, imageToDataURL, cropImage } from '../ui.js';
+import { bind } from '../ui.js';
 import { enablePush, pushPermission, isIOS, isStandalone } from '../push.js';
 import { CONFIG } from '../config.js';
 
@@ -22,7 +23,7 @@ export function renderAjustes(sub) {
   const theme = localStorage.getItem('gp-theme') || 'auto';
   return `<div class="container">
     <div class="page-head"><div><h1>Ajustes</h1></div></div>
-    <div class="card pad row">${avatar(me.id, { size: 'xl' })}<div class="grow"><b style="font-size:17px">${esc(me.name)}</b><div class="muted small">${esc(me.email || '')}</div></div><button class="btn sm" data-edit-me>Editar</button></div>
+    <div class="card pad row">${avatar(me.id, { size: 'xl' })}<div class="grow"><b style="font-size:1rem">${esc(me.name)}</b><div class="muted small">${esc(me.email || '')}</div></div><button class="btn sm" data-edit-me>Editar</button></div>
 
     <div class="section-title">Notificações</div>
     <div class="card list">
@@ -65,18 +66,18 @@ export function mountAjustes(root, sub) {
   root.querySelector('[data-push]').onclick = async () => { const r = await enablePush(); toast(r.msg); window.dispatchEvent(new Event('rerender')); };
   root.querySelectorAll('[data-pref]').forEach(i => i.onchange = () => updateProfile(me.id, { prefs: { ...(me.prefs || {}), [i.dataset.pref]: i.checked } }));
   root.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { localStorage.setItem('gp-theme', b.dataset.theme); window.applyTheme(); window.dispatchEvent(new Event('rerender')); });
-  root.querySelector('[data-wait]')?.addEventListener('change', (e) => { const v = Math.max(1, Number(e.target.value) || 2); setSetting('waiting_days', v, 'Dias para aviso "aguardando cliente"'); toast('Salvo'); });
-  root.querySelector('[data-backup]')?.addEventListener('click', () => {
+  bind(root.querySelector('[data-wait]'), 'change', (e) => { const v = Math.max(1, Number(e.target.value) || 2); setSetting('waiting_days', v, 'Dias para aviso "aguardando cliente"'); toast('Salvo'); });
+  bind(root.querySelector('[data-backup]'), 'click', () => {
     const blob = new Blob([JSON.stringify(exportBackup(), null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gestao-pendencias-backup-${today()}.json`; a.click();
   });
-  root.querySelector('[data-as]')?.addEventListener('change', (e) => { demoSwitchUser(e.target.value); toast(`Agora você é ${person(e.target.value).name}`); });
-  root.querySelector('[data-reset]')?.addEventListener('click', async () => { if (await confirmSheet('Recomeçar?', 'Apaga tudo deste aparelho e volta aos dados de exemplo.', 'Recomeçar', true)) demoReset(); });
-  root.querySelector('[data-restore]')?.addEventListener('change', async (e) => {
+  bind(root.querySelector('[data-as]'), 'change', (e) => { demoSwitchUser(e.target.value); toast(`Agora você é ${person(e.target.value).name}`); });
+  bind(root.querySelector('[data-reset]'), 'click', async () => { if (await confirmSheet('Recomeçar?', 'Apaga tudo deste aparelho e volta aos dados de exemplo.', 'Recomeçar', true)) demoReset(); });
+  bind(root.querySelector('[data-restore]'), 'change', async (e) => {
     try { await importBackupDemo(JSON.parse(await e.target.files[0].text())); toast('Cópia restaurada'); } catch (err) { toast(err.message || 'Arquivo inválido'); }
   });
-  root.querySelector('[data-logout]')?.addEventListener('click', async () => { await auth.signOut(); location.reload(); });
-  root.querySelector('[data-pass]')?.addEventListener('click', changePassword);
+  bind(root.querySelector('[data-logout]'), 'click', async () => { await auth.signOut(); location.reload(); });
+  bind(root.querySelector('[data-pass]'), 'click', changePassword);
 }
 
 function changePassword() {
@@ -222,7 +223,7 @@ function editClient(id) {
   let logo = c?.logo || null;
   openSheet(() => `<div class="sheet-head"><h2 class="grow">${c ? 'Editar cliente' : 'Novo cliente'}</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
     <div class="row" style="gap:14px;margin:6px 0 4px">
-      <div data-logo-prev>${logo ? `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">` : `<span class="client-badge" style="--c:${color};width:64px;height:64px;border-radius:18px;font-size:26px">${esc((c?.name || '?')[0])}</span>`}</div>
+      <div data-logo-prev>${logo ? `<img class="client-badge logo" src="${logo}" style="width:64px;height:64px;border-radius:18px">` : `<span class="client-badge" style="--c:${color};width:64px;height:64px;border-radius:18px;font-size:1.5294rem">${esc((c?.name || '?')[0])}</span>`}</div>
       <div class="grow"><b>Foto ou logo da conta</b><div class="muted small">Aparece nos cartões, no painel e no PDF</div>
         <div class="row" style="margin-top:8px"><label class="btn sm">Escolher imagem<input type="file" accept="image/*" hidden data-logo></label>${logo ? '<button class="btn sm danger" data-logo-rm>Remover</button>' : ''}</div></div>
     </div>

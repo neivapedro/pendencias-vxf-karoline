@@ -46,11 +46,35 @@ export const ICON = {
   eyeOff: svg('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>'),
+  upload: svg('<path d="M7 17.5a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.6 1.5A3.75 3.75 0 0 1 17.5 17.5"/><path d="M12 12v8M9 15l3-3 3 3"/>'),
+  cloudOff: svg('<path d="M3 3l18 18M8.5 5.6A6 6 0 0 1 18.1 10 3.75 3.75 0 0 1 20.4 16M17.5 18H7a4.5 4.5 0 0 1-1.3-8.8"/>'),
+  star: svg('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'),
+  more: svg('<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>'),
+  select: svg('<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l2.8 2.8L16.5 9"/>'),
 };
 // Ícone pequeno embutido no texto
 export const ico = (name, size = 14) => (ICON[name] || '').replace('<svg', `<svg width="${size}" height="${size}" class="ico"`);
-// Vibração curta (toque) quando o aparelho permite
-export const haptic = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
+// Resposta ao toque: o iPhone não deixa sites vibrarem, então o retorno é visual
+// (o elemento tocado dá um "pulso"). Onde a vibração existe (Android), ela acontece também.
+let lastTap = null;
+document.addEventListener('pointerdown', (e) => { lastTap = e.target.closest?.('button, .item, [role="button"], .chip, .kcard, .sec-head') || null; }, true);
+export const haptic = (ms = 12, el = null) => {
+  try { navigator.vibrate?.(ms); } catch {}
+  let t = el || lastTap;
+  // a tela pode ter sido redesenhada: procura o mesmo item no lugar novo
+  if (t && !document.contains(t)) t = t.dataset?.openItem ? document.querySelector(`[data-open-item="${t.dataset.openItem}"]`) : t.dataset?.kid ? document.querySelector(`[data-kid="${t.dataset.kid}"]`) : t;
+  if (!t || !document.contains(t) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  t.classList.remove('tap-fb'); void t.offsetWidth; t.classList.add('tap-fb');
+  setTimeout(() => t.classList.remove('tap-fb'), 400);
+};
+// Liga um evento a um elemento trocando o anterior (a tela é atualizada por partes, sem duplicar ações)
+export function bind(el, type, fn, opts) {
+  if (!el) return;
+  el.__gpb ||= {};
+  if (el.__gpb[type]) el.removeEventListener(type, el.__gpb[type], opts);
+  el.__gpb[type] = fn;
+  el.addEventListener(type, fn, opts);
+}
 
 export const logoSVG = (size = 30) => `<svg class="brand-logo" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
   <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E0A46C"/><stop offset="1" stop-color="#9A5E28"/></linearGradient></defs>
@@ -181,7 +205,7 @@ export function infoValue(it) {
 }
 
 /* ---------- Linha de item ---------- */
-export function itemRow(it, { showClient = false, showSection = false } = {}) {
+export function itemRow(it, { showClient = false, showSection = false, select = false, selected = false } = {}) {
   const c = client(it.client_id);
   const sub = [];
   if (isInfo(it)) sub.push(infoValue(it));
@@ -198,9 +222,16 @@ export function itemRow(it, { showClient = false, showSection = false } = {}) {
   if (it.notes && !showClient) sub.push(`<span class="ellipsis" style="max-width:100%">${esc(it.notes)}</span>`);
   const nComments = itemComments(it.id).length;
   const ctx = showClient ? `<div class="ctx"><i style="background:${c?.color}"></i>${esc(c?.name || '')}${showSection ? ` · ${esc(sectionTitle(sectionDef(it.section), it.ym))}` : ''}</div>` : '';
+  const star = it.focus && isOpen(it) ? `<span class="focus-star" title="Foco da semana" aria-label="Foco da semana">${ICON.star}</span>` : '';
+  // Modo "Selecionar vários": tocar marca/desmarca (sem abrir, sem gestos)
+  if (select) return `<div class="item sel ${selected ? 'on' : ''} ${it.status === 'ok' ? 'done' : ''}" role="checkbox" aria-checked="${selected}" tabindex="0" data-sel-item="${it.id}">
+    <span class="sel-box" aria-hidden="true">${selected ? ICON.check : ''}</span>
+    <div class="body">${ctx}<div class="title">${star}${esc(it.title)}</div>${sub.length ? `<div class="sub">${sub.join('')}</div>` : ''}</div>
+    <div class="right">${statusDot(it, 'tabindex="-1" aria-hidden="true"').replace('<button', '<span').replace('</button>', '</span>')}</div>
+  </div>`;
   return `<div class="item ${it.status === 'ok' ? 'done' : ''}" role="button" tabindex="0" data-open-item="${it.id}">
     ${statusDot(it, `data-quick-status="${it.id}"`).replace('class="st ', `class="st ${state.lastPop === it.id ? 'pop ' : ''}`)}
-    <div class="body">${ctx}<div class="title">${esc(it.title)}</div>${sub.length ? `<div class="sub">${sub.join('')}</div>` : ''}</div>
+    <div class="body">${ctx}<div class="title">${star}${esc(it.title)}</div>${sub.length ? `<div class="sub">${sub.join('')}</div>` : ''}</div>
     <div class="right">${nComments ? `<span class="faint small row" style="gap:3px">${ICON.comment.replace('<svg', '<svg width="14" height="14"')}${nComments}</span>` : ''}${it.assignee_id ? avatar(it.assignee_id, { text: 'Responsável' }) : ''}</div>
   </div>`;
 }
@@ -318,11 +349,11 @@ function dragToClose(bd) {
 }
 export const activeSheet = () => currentSheet;
 
-export function confirmSheet(title, text, okLabel = 'Confirmar', danger = false) {
+export function confirmSheet(title, text, okLabel = 'Confirmar', danger = false, cancelLabel = 'Cancelar') {
   return new Promise((resolve) => {
     let done = false;
     openSheet(() => `<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p>
-      <div class="grid2" style="margin-top:16px"><button class="btn block" data-c="no">Cancelar</button><button class="btn block ${danger ? 'danger' : 'primary'}" data-c="yes">${esc(okLabel)}</button></div>`, {
+      <div class="grid2" style="margin-top:16px"><button class="btn block" data-c="no">${esc(cancelLabel)}</button><button class="btn block ${danger ? 'danger' : 'primary'}" data-c="yes">${esc(okLabel)}</button></div>`, {
       onMount: (el) => el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { done = true; closeSheet(); resolve(b.dataset.c === 'yes'); }),
     });
     const obs = new MutationObserver(() => { if (!document.contains(activeSheet()?.el) && !done) { done = true; resolve(false); obs.disconnect(); } });
@@ -373,6 +404,6 @@ export function celebrate(text) {
   }
   const msg = document.createElement('div'); msg.className = 'celebrate'; msg.textContent = text;
   document.body.append(box, msg);
-  navigator.vibrate?.(30);
+  try { navigator.vibrate?.(30); } catch {}
   setTimeout(() => { box.remove(); msg.remove(); }, 3400);
 }

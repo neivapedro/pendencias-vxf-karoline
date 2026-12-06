@@ -75,7 +75,7 @@ function renderGeral(clients) {
     <div class="card tile ${st.overdue ? 'alert' : ''}"><div class="tile-l">Atrasadas</div><div class="tile-v">${st.overdue}</div><span class="delta flat">em todas as contas</span></div>
     <div class="card tile"><div class="tile-l">Aguardando clientes</div><div class="tile-v">${st.by.cli}</div><span class="delta flat">${rows.reduce((a, r) => a + r.waitLong, 0)} há ${waitingDays()}+ dias</span></div>
     <div class="card tile"><div class="tile-l">Em andamento</div><div class="tile-v">${st.by.prod + st.by.aprov}</div><span class="delta flat">${st.by.aprov} aguardando aprovação</span></div>
-    <div class="card tile ${attention ? 'warn' : ''}"><div class="tile-l">Contas em atenção</div><div class="tile-v">${attention}<span class="muted" style="font-size:16px">/${clients.length}</span></div><span class="delta flat">amarelo ou vermelho</span></div>
+    <div class="card tile ${attention ? 'warn' : ''}"><div class="tile-l">Contas em atenção</div><div class="tile-v">${attention}<span class="muted" style="font-size:0.9412rem">/${clients.length}</span></div><span class="delta flat">amarelo ou vermelho</span></div>
   </div>`;
 
   // Ranking de atenção

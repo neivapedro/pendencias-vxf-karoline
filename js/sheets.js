@@ -1,7 +1,7 @@
 // Folhas de ação: detalhe do item, status rápido, nova pendência, notificações, busca.
 import { esc, fmtDateTime, fmtDMY, fmtNice, currentYM, ymLabel, ymName, norm, today } from './util.js';
 import { STATUS, STATUS_ORDER, statusIcon, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
-import { state, person, client, item, canSee, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum } from './store.js';
+import { state, person, client, item, canSee, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum, ensureItem, searchRemote, ensureMonths, isMonthLoaded, DEMO } from './store.js';
 import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue, haptic, empty, logVal } from './ui.js';
 
 // Seletor de status: lista vertical (status rápido) ou grade de altura igual (formulários)
@@ -33,7 +33,7 @@ export function quickStatus(id) {
     <button class="btn block" style="margin-top:12px" data-more>Abrir detalhes, prazo e comentários</button>`, {
     onMount: (el) => {
       el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = async () => {
-        const k = b.dataset.setStatus; haptic(); closeSheet(); await updateItem(id, { status: k }); toast(STATUS[k].label, { status: k });
+        const k = b.dataset.setStatus; haptic(); closeSheet(); if (await updateItem(id, { status: k }) !== 'theirs') toast(STATUS[k].label, { status: k });
       });
       el.querySelector('[data-more]').onclick = () => openItem(id);
     },
@@ -63,6 +63,7 @@ export function openItem(id) {
       ${it.deleted_at ? `<div class="banner">Este item está na lixeira.</div>` : ''}
       ${it.carried_from ? `<div class="banner">Pendência que veio de ${ymName(it.carried_from)}.</div>` : ''}
       ${it.carried_to ? `<div class="banner">Esta pendência passou para ${ymName(it.carried_to)}. Atualize por lá.</div>` : ''}
+      ${!info && isOpen(it) ? `<button class="focus-btn ${it.focus ? 'on' : ''}" data-focus aria-pressed="${!!it.focus}">${ICON.star}<span class="grow"><b>${it.focus ? 'No foco da semana' : 'Colocar no foco da semana'}</b><span class="muted small">${it.focus ? 'Aparece no topo da tela Hoje. Toque para tirar.' : 'Leva este item para o topo da tela Hoje.'}</span></span></button>` : ''}
       ${!info ? `
       <div class="field"><span>Responsável</span>${peoplePick(it.assignee_id, 'data-set-assignee', it.client_id)}</div>
       <div class="field"><span>Prazo</span><div class="due-row">${dateBtn('data-f="due_date"', it.due_date, { disabled: it.no_due })}${noDueSwitch('data-f="no_due"', it.no_due)}</div></div>` : ''}
@@ -94,6 +95,8 @@ export function openItem(id) {
     `;
   };
   openSheet(render, { onMount: (el, sheet) => mountItem(el, sheet, id) });
+  // comentários e histórico completos (inclusive de meses antigos) chegam logo em seguida
+  ensureItem(id);
 }
 
 function infoField(it) {
@@ -106,6 +109,8 @@ function mountItem(el, sheet, id) {
   el.querySelector('[data-close]').onclick = closeSheet;
   el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = async () => { haptic(); await updateItem(id, { status: b.dataset.setStatus }); sheet.refresh(); });
   el.querySelectorAll('[data-set-assignee]').forEach(b => b.onclick = async () => { await updateItem(id, { assignee_id: b.dataset.setAssignee || null }); sheet.refresh(); });
+  const fb = el.querySelector('[data-focus]');
+  if (fb) fb.onclick = async () => { const on = !item(id)?.focus; haptic(); await updateItem(id, { focus: on }); sheet.refresh(); toast(on ? 'No foco da semana: aparece no topo do Hoje' : 'Saiu do foco da semana', { type: 'info' }); };
   el.querySelectorAll('[data-f]').forEach(inp => {
     const f = inp.dataset.f;
     const save = async () => {
@@ -201,7 +206,7 @@ export function openNotifications() {
   openSheet(render, {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;
-      el.querySelectorAll('[data-n-item]').forEach(b => b.onclick = (e) => { if (e.target.closest('.av')) return; if (b.dataset.nItem && item(b.dataset.nItem)) openItem(b.dataset.nItem); });
+      el.querySelectorAll('[data-n-item]').forEach(b => b.onclick = async (e) => { if (e.target.closest('.av')) return; const id = b.dataset.nItem; if (!id) return; if (await ensureItem(id)) openItem(id); else toast('Este item não existe mais.', { type: 'info' }); });
       setTimeout(markAllRead, 1200);
     },
   });
@@ -209,21 +214,35 @@ export function openNotifications() {
 
 /* ---------- Busca global ---------- */
 export function openSearch() {
-  let q = '';
+  let q = '', remote = 'idle';
   const results = () => {
     if (q.trim().length < 2) return '<div class="muted small" style="padding:10px 2px">Digite pelo menos 2 letras. Busca em títulos, observações, clientes e responsáveis.</div>';
     const nq = norm(q);
     const hits = state.items.filter(it => !it.deleted_at && (norm(it.title).includes(nq) || norm(it.notes).includes(nq) || norm(client(it.client_id)?.name).includes(nq) || norm(person(it.assignee_id)?.name).includes(nq)))
       .sort((a, b) => b.ym.localeCompare(a.ym)).slice(0, 60);
-    if (!hits.length) return empty('search', 'Nada encontrado', 'Tente outra palavra.');
-    return `<div class="card list">${hits.map(it => itemRow(it, { showClient: true, showSection: true }).replace('<div class="title">', `<div class="faint small">${ymLabel(it.ym)}</div><div class="title">`)).join('')}</div>`;
+    const more = DEMO ? '' : remote === 'loading' ? '<div class="muted small" style="padding:12px 2px;text-align:center">Buscando em todos os meses…</div>'
+      : remote === 'done' ? '<div class="faint small" style="padding:12px 2px;text-align:center">Busca feita em todos os meses.</div>'
+      : remote === 'error' ? '<div class="err" style="margin-top:10px">Sem internet: a busca nos meses antigos não foi possível. Os resultados acima são dos meses guardados no aparelho.</div>'
+      : '<button class="btn block" style="margin-top:10px" data-remote>Buscar também nos meses antigos</button>';
+    if (!hits.length) return empty('search', 'Nada encontrado', DEMO || remote === 'done' ? 'Tente outra palavra.' : 'Nos meses abertos no aparelho. Toque abaixo para procurar nos meses antigos.') + more;
+    return `<div class="card list">${hits.map(it => itemRow(it, { showClient: true, showSection: true }).replace('<div class="title">', `<div class="faint small">${ymLabel(it.ym)}</div><div class="title">`)).join('')}</div>${more}`;
   };
   openSheet(() => `<div class="sheet-head"><div class="search-input grow">${ICON.search}<input class="input" data-s placeholder="Buscar pendências…" autocomplete="off"></div><button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button></div><div data-r>${results()}</div>`, {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;
       const inp = el.querySelector('[data-s]');
+      const box = el.querySelector('[data-r]');
+      const draw = () => {
+        box.innerHTML = results();
+        box.querySelector('[data-remote]')?.addEventListener('click', async () => {
+          const term = q; remote = 'loading'; draw();
+          try { await searchRemote(term); remote = 'done'; } catch (e) { console.warn(e); remote = 'error'; }
+          if (term === q) draw();
+        });
+      };
       inp.value = q;
-      inp.oninput = () => { q = inp.value; el.querySelector('[data-r]').innerHTML = results(); };
+      inp.oninput = () => { q = inp.value; remote = 'idle'; draw(); };
+      draw();
       setTimeout(() => inp.focus(), 200);
     },
   });

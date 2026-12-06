@@ -1,5 +1,6 @@
 import { esc, currentYM, ymLabel } from '../util.js';
-import { activeClients, client, monthItems, isAdmin } from '../store.js';
+import { activeClients, client, monthItems, isAdmin, needMonths, ensureMonths, ensureMonthLogs } from '../store.js';
+import { ymAdd } from '../util.js';
 import { monthStats } from '../model.js';
 import { ICON, openSheet, closeSheet, toast, clientBadge } from '../ui.js';
 import { generatePDF, shareFile, loadJsPDF } from '../report-pdf.js';
@@ -13,6 +14,7 @@ const ids = (scope) => scope === 'all' ? activeClients().map(c => c.id) : [scope
 export function renderRelatorios() {
   vs.ym ||= currentYM();
   const list = ids(vs.scope).filter(id => client(id));
+  const loadSt = needMonths(list, [vs.ym]);
   const preview = list.map(id => { const c = client(id); const st = monthStats(monthItems(id, vs.ym)); return `<div class="list-row">${clientBadge(c, 30)}<span class="grow">${esc(c.name)}</span><span class="muted small">${st.total ? `${st.pct}% · ${st.open} em aberto${st.overdue ? ` · <span style="color:var(--danger)">${st.overdue} atrasadas</span>` : ''}` : 'mês não iniciado'}</span></div>`; }).join('');
   return `<div class="container">
     <div class="page-head"><div><h1>Relatórios</h1></div></div>
@@ -29,6 +31,7 @@ export function renderRelatorios() {
       </div>
     </div>
     <div class="section-title">Incluído no relatório · ${ymLabel(vs.ym)}</div>
+    ${loadSt === 'loading' ? '<div class="loading-line" role="status"><span class="spin" aria-hidden="true"></span>Carregando o mês…</div>' : loadSt === 'error' ? '<div class="banner">Sem internet: este mês ainda não foi baixado. Conecte-se para gerar o relatório.</div>' : ''}
     <div class="card list">${preview || '<div class="list-row muted">Nenhum cliente.</div>'}</div>
   </div>`;
 }
@@ -47,17 +50,20 @@ async function runPDF(clientIds, ym, version, btn) {
   const old = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
   try {
+    await ensureMonths(clientIds, Array.from({ length: 6 }, (_, i) => ymAdd(ym, i - 5)));
+    if (version === 'full') await Promise.all(clientIds.map(id => ensureMonthLogs(id, ym)));
     const { blob, filename } = await generatePDF({ clientIds, ym, version });
     const r = await shareFile(blob, filename, 'Relatório de pendências');
     if (r === 'downloaded') toast('PDF baixado');
-  } catch (e) { console.error(e); toast('Não foi possível gerar o PDF'); }
+  } catch (e) { console.error(e); toast('Não foi possível gerar o PDF' + (/internet|fetch|load failed|network/i.test(e?.message || '') ? ': sem internet para baixar os meses.' : '')); }
   finally { if (btn) { btn.disabled = false; btn.innerHTML = old; } }
 }
 
-function showText(clientIds, ym, version) {
+async function showText(clientIds, ym, version) {
+  try { await ensureMonths(clientIds, [ym]); } catch { return toast('Sem internet: este mês ainda não foi baixado.', { type: 'err' }); }
   const text = whatsappText({ clientIds, ym, version });
   openSheet(() => `<div class="sheet-head"><h2 class="grow">Texto para WhatsApp</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
-    <textarea class="input" style="min-height:46vh;font-size:13px;font-family:ui-monospace,Menlo,monospace" data-t>${esc(text)}</textarea>
+    <textarea class="input" style="min-height:46vh;font-size:0.7647rem;font-family:ui-monospace,Menlo,monospace" data-t>${esc(text)}</textarea>
     <div class="grid2" style="margin-top:12px"><button class="btn block" data-copy>${ICON.copy} Copiar</button><button class="btn primary block" data-share>${ICON.share} ${isDesktop() ? 'Abrir no WhatsApp' : 'Compartilhar'}</button></div>`, {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;

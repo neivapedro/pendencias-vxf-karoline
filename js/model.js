@@ -167,6 +167,7 @@ export const NOTIF_TYPES = {
   waiting: 'Aguardando cliente há X dias',
   mention: 'Menções com @',
   assigned: 'Quando me atribuem um item',
+  weekly: 'Resumo da semana (segunda, 8h)',
 };
 
 export { addDays, parseDate };
@@ -187,4 +188,51 @@ export function dailyPct(items, ym, todayStr) {
     out.push(total ? Math.round(done / total * 100) : 0);
   }
   return out;
+}
+
+/* ---------- Indicadores de gestão ----------
+   Calculados com o que o banco já guarda: datas de conclusão, prazos e o histórico de status (Log). */
+const DAY = 864e5;
+const statusFromLog = (v) => { const m = /^(🟢|🟡|🟠|🔴|🔵|⚪)/u.exec(v || ''); return m ? Object.keys(STATUS).find(k => STATUS[k].emoji === m[1]) : null; };
+export function indicators(items, logs, now = Date.now()) {
+  const tracked = items.filter(i => !i.deleted_at && !isInfo(i) && i.status && !i.carried_to);
+  // 1) Entregas no prazo: concluídas que tinham prazo, entregues até o dia do prazo
+  const withDue = tracked.filter(i => i.status === 'ok' && i.completed_at && i.due_date);
+  const onTime = withDue.filter(i => isoToDate(i.completed_at) <= i.due_date);
+  const byPerson = {};
+  for (const i of withDue) { const k = i.assignee_id || '-'; (byPerson[k] ||= { n: 0, ok: 0 }).n++; if (onTime.includes(i)) byPerson[k].ok++; }
+  // 2) Tempo aguardando o cliente: soma dos períodos em "Aguardando cliente" (pelo histórico de status)
+  const byItem = {};
+  for (const l of logs) if (l.item_id && (l.field === 'Status' || l.action === 'criou')) (byItem[l.item_id] ||= []).push(l);
+  const waits = [];
+  for (const it of tracked) {
+    const ls = (byItem[it.id] || []).slice().sort((a, b) => a.at.localeCompare(b.at));
+    let total = 0, start = null, seen = false;
+    for (const l of ls) {
+      const st = statusFromLog(l.new_value);
+      if (!st) continue;
+      seen = true;
+      if (st === 'cli' && start === null) start = new Date(l.at).getTime();
+      else if (st !== 'cli' && start !== null) { total += new Date(l.at).getTime() - start; start = null; }
+    }
+    if (!seen && it.status === 'cli') start = new Date(it.status_since || it.created_at).getTime();
+    if (start !== null && it.status === 'cli') total += now - start;
+    if (total > 0) waits.push({ it, days: total / DAY });
+  }
+  // 3) Tempo médio por tópico (da inclusão até concluir) — onde o fluxo emperra
+  const bySection = {};
+  for (const i of tracked) {
+    if (i.status !== 'ok' || !i.completed_at) continue;
+    const d = Math.max(0, (new Date(i.completed_at) - new Date(i.created_at)) / DAY);
+    (bySection[i.section] ||= []).push(d);
+  }
+  const sections = Object.entries(bySection).map(([n, l]) => ({ n: Number(n), avg: l.reduce((a, b) => a + b, 0) / l.length, count: l.length })).sort((a, b) => b.avg - a.avg);
+  // 4) Pendências que passaram para o mês seguinte
+  const carriedOut = items.filter(i => !i.deleted_at && i.carried_to).length;
+  return {
+    onTime: { n: withDue.length, ok: onTime.length, pct: withDue.length ? Math.round(onTime.length / withDue.length * 100) : null, byPerson },
+    wait: { n: waits.length, avg: waits.length ? waits.reduce((a, w) => a + w.days, 0) / waits.length : null, max: waits.reduce((m, w) => Math.max(m, w.days), 0), list: waits.sort((a, b) => b.days - a.days) },
+    sections,
+    carriedOut,
+  };
 }

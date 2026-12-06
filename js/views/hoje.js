@@ -1,7 +1,7 @@
 import { esc, today, addDays, diffDays, fmtDMY, WEEKDAYS, MONTHS, parseDate } from '../util.js';
 import { isOpen, dueState, waitingAlert, countByStatus, isPendencia } from '../model.js';
 import { state, client, waitingDays, liveItems } from '../store.js';
-import { itemRow, empty, stackBar, legend } from '../ui.js';
+import { itemRow, empty, stackBar, legend, ICON } from '../ui.js';
 
 const block = (title, list, opts = {}) => list.length ? `<div class="section-title">${title} <span class="count">${list.length}</span></div><div class="card list">${list.map(it => itemRow(it, { showClient: true, showSection: true })).join('')}</div>` : '';
 
@@ -14,7 +14,10 @@ export function renderHoje() {
   const dueToday = open.filter(it => dueState(it) === 'today');
   const soon = open.filter(it => it.due_date && diffDays(it.due_date, t) >= 1 && diffDays(it.due_date, t) <= 3).sort(byDue);
   const waiting = open.filter(it => waitingAlert(it, waitingDays()) && !overdue.includes(it) && !dueToday.includes(it));
-  const shown = new Set([...overdue, ...dueToday, ...soon, ...waiting]);
+  // Foco da semana: no topo; o resto da tela não repete esses itens
+  const focus = open.filter(it => it.focus).sort(byDue);
+  const notFocus = (l) => l.filter(it => !it.focus);
+  const shown = new Set([...focus, ...overdue, ...dueToday, ...soon, ...waiting]);
   const mine = open.filter(it => it.assignee_id === state.me.id && it.status !== 'nao' && !shown.has(it)).sort(byDue);
   const pend = open.filter(isPendencia);
   const counts = countByStatus(open);
@@ -36,12 +39,13 @@ export function renderHoje() {
     ${open.length ? `<div class="card pad dist">${stackBar(counts)}${legend(counts)}</div>` : ''}
     </aside>
     <div class="hoje-main">
-    ${block('Atrasadas', overdue)}
-    ${block('Vencem hoje', dueToday)}
-    ${block('Próximos 3 dias', soon)}
-    ${block(`Aguardando cliente há ${waitingDays()}+ dias`, waiting)}
+    ${block(`${ICON.star.replace('<svg', '<svg width="15" height="15" class="ico-star"')} Foco da semana`, focus)}
+    ${block('Atrasadas', notFocus(overdue))}
+    ${block('Vencem hoje', notFocus(dueToday))}
+    ${block('Próximos 3 dias', notFocus(soon))}
+    ${block(`Aguardando cliente há ${waitingDays()}+ dias`, notFocus(waiting))}
     ${block('Com você', mine)}
-    ${!overdue.length && !dueToday.length && !soon.length && !waiting.length && !mine.length ? empty('sparkle', 'Tudo em dia por aqui', 'Nada atrasado, nada vencendo nos próximos dias.') : ''}
+    ${!focus.length && !overdue.length && !dueToday.length && !soon.length && !waiting.length && !mine.length ? empty('sparkle', 'Tudo em dia por aqui', 'Nada atrasado, nada vencendo nos próximos dias.') : ''}
     </div>
     </div>
   </div>`;

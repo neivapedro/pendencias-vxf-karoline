@@ -3,6 +3,7 @@ import { esc, fmtDM } from '../util.js';
 import { STATUS, isInfo, sectionTitle, sectionNum } from '../model.js';
 import { monthItems, sectionDef, updateItem, secNum } from '../store.js';
 import { avatar, dueTag, ageTag, statusChip, toast, haptic, ico } from '../ui.js';
+import { bind } from '../ui.js';
 
 const COLS = ['pend', 'nao', 'prod', 'aprov', 'cli', 'ok'];
 
@@ -57,12 +58,13 @@ export function mountQuadro(root) {
     suppressClick = true; setTimeout(() => (suppressClick = false), 50);
     const to = over?.dataset.col, id = el.dataset.kid;
     if (to && to !== el.closest('.kcol').dataset.col) {
+      haptic(15, el);
       await updateItem(id, { status: to });
-      haptic(15); toast(STATUS[to].label, { status: to });
+      toast(STATUS[to].label, { status: to });
     }
   };
 
-  board.addEventListener('pointerdown', (e) => {
+  bind(board, 'pointerdown', (e) => {
     const el = e.target.closest('.kcard'); if (!el || e.target.closest('[data-pop-person]')) return;
     const x0 = e.clientX, y0 = e.clientY;
     if (e.pointerType === 'mouse') {
@@ -79,7 +81,7 @@ export function mountQuadro(root) {
     }
   });
   // Enquanto arrasta no toque, a página não rola
-  board.addEventListener('touchmove', (e) => { if (drag) { e.preventDefault(); const t = e.touches[0]; move({ clientX: t.clientX, clientY: t.clientY }); } }, { passive: false });
-  board.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
-  board.addEventListener('contextmenu', (e) => { if (e.target.closest('.kcard')) e.preventDefault(); });
+  bind(board, 'touchmove', (e) => { if (drag) { e.preventDefault(); const t = e.touches[0]; move({ clientX: t.clientX, clientY: t.clientY }); } }, { passive: false });
+  bind(board, 'click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  bind(board, 'contextmenu', (e) => { if (e.target.closest('.kcard')) e.preventDefault(); });
 }

@@ -1,6 +1,7 @@
 // Estado do app + persistência (modo demonstração local ou Supabase) + ações com Log.
 import { CONFIG, DEMO } from './config.js';
-import { uid, nowISO, today, fmtDMY, addDays, diffDays, isoToDate } from './util.js';
+import { uid, nowISO, today, fmtDMY, addDays, diffDays, isoToDate, currentYM, ymAdd } from './util.js';
+import { idbGet, idbSet } from './idb.js';
 import { STATUS, DEFAULT_SETTINGS, DEFAULT_TEMPLATE, buildMonthItems, isOpen, sectionTitle, initialsOf, PERSON_COLORS, monthStats } from './model.js';
 import { seedDemo } from './seed.js';
 
@@ -8,7 +9,7 @@ const TABLES = ['profiles', 'clients', 'items', 'comments', 'logs', 'notificatio
 
 export const state = {
   me: null, profiles: [], clients: [], items: [], comments: [], logs: [], notifications: [], allowed_emails: [], client_members: [],
-  settings: { ...DEFAULT_SETTINGS }, demo: DEMO, ready: false,
+  settings: { ...DEFAULT_SETTINGS }, demo: DEMO, ready: false, months: null, offlineSince: null,
 };
 
 const listeners = new Set();
@@ -48,20 +49,61 @@ window.addEventListener('storage', (e) => {
 export let sb = null;
 // No Supabase as tabelas deste app têm o prefixo gp_ (projeto compartilhado com outros apps)
 const P = (t) => 'gp_' + t;
-const remote = {
-  async fetchAll(table) {
+
+// Erro de conexão (sem internet, servidor fora do ar, tempo esgotado): a alteração NÃO se perde,
+// fica guardada no aparelho e é reenviada sozinha. Erro de regra do banco (permissão etc.) não é reenviado.
+export function isNetErr(e) {
+  if (!e) return false;
+  if (navigator.onLine === false) return true;
+  const code = String(e.code || '');
+  if (/^(2|4|P0)/.test(code) && !/^PGRST30/.test(code)) return false;
+  const m = String(e.message || e.error_description || e || '');
+  if (/Failed to fetch|NetworkError|Load failed|network|fetch failed|abort|timeout|tempo esgotado|ECONN|offline|internet/i.test(m)) return true;
+  if (e.status === 0 || e.status >= 500) return true;
+  if (/PGRST30[0-3]|JWT expired/i.test(code + ' ' + m)) return true;
+  return false;
+}
+const isDup = (e) => e?.code === '23505' || /duplicate key|unique constraint/i.test(e?.message || '');
+
+// Pedido sem resposta não fica pendurado para sempre (internet fraca): desiste e tenta de novo depois
+function timedFetch(input, init = {}) {
+  const ms = (init.method || 'GET').toUpperCase() === 'GET' ? 45000 : 20000;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(new DOMException('Tempo esgotado (internet lenta)', 'TimeoutError')), ms);
+  if (init.signal) { if (init.signal.aborted) ctl.abort(init.signal.reason); else init.signal.addEventListener('abort', () => ctl.abort(init.signal.reason), { once: true }); }
+  return fetch(input, { ...init, signal: ctl.signal }).finally(() => clearTimeout(t));
+}
+
+const rest = {
+  async fetchAll(table, filter) {
     const out = []; const size = 1000;
     for (let from = 0; ; from += size) {
-      const { data, error } = await sb.from(P(table)).select('*').range(from, from + size - 1);
+      let q = sb.from(P(table)).select('*');
+      if (filter) q = filter(q);
+      const { data, error } = await q.order(table === 'settings' ? 'key' : 'id').range(from, from + size - 1);
       if (error) throw error;
       out.push(...data);
       if (data.length < size) break;
     }
     return out;
   },
+  // Gravação que tolera repetição: se o registro já está no banco (reenvio da fila), conta como enviado
   async insert(table, rows) {
     for (let i = 0; i < rows.length; i += 500) {
+      const part = rows.slice(i, i + 500);
       // defaultToNull: false → campo que falta em alguma linha usa o valor padrão do banco (e não "vazio")
+      const { error } = await sb.from(P(table)).insert(part, { defaultToNull: false });
+      if (!error) continue;
+      if (!isDup(error)) throw error;
+      for (const r of part) {
+        const { error: e1 } = await sb.from(P(table)).insert([r], { defaultToNull: false });
+        if (e1 && !isDup(e1)) throw e1;
+      }
+    }
+  },
+  // Gravação estrita (criação do mês): a cópia é recusada e o app descobre que outra pessoa criou antes
+  async insertStrict(table, rows) {
+    for (let i = 0; i < rows.length; i += 500) {
       const { error } = await sb.from(P(table)).insert(rows.slice(i, i + 500), { defaultToNull: false });
       if (error) throw error;
     }
@@ -78,6 +120,288 @@ const remote = {
     const { error } = await sb.from(P('settings')).upsert({ key, value }, { onConflict: 'key' });
     if (error) throw error;
   },
+};
+
+/* ---------------- Fila de alterações (nada se perde sem internet) ----------------
+   Toda gravação passa por aqui. Com internet, vai direto. Sem internet (ou se a fila já tem algo
+   esperando, para manter a ordem), a alteração é guardada no aparelho e reenviada sozinha. */
+let outbox = [];
+let outboxKey = null;
+let flushing = null, retryTimer = null, retryDelay = 3000;
+export const syncState = () => ({ pending: outbox.length, online: navigator.onLine !== false, sending: !!flushing });
+const syncChanged = () => window.dispatchEvent(new Event('sync-status'));
+function saveOutbox() { if (outboxKey) return idbSet(outboxKey, outbox); }
+function enqueue(op) {
+  outbox.push(JSON.parse(JSON.stringify({ id: uid(), at: nowISO(), tries: 0, ...op })));
+  saveOutbox(); syncChanged(); scheduleFlush();
+}
+function scheduleFlush(ms) {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => { retryTimer = null; flush(); }, ms ?? retryDelay);
+  retryDelay = Math.min(retryDelay * 2, 60000);
+}
+async function send(op) {
+  if (DEMO) throw new Error('send no modo demonstração');
+  if (outbox.length || navigator.onLine === false || !sb) { enqueue(op); return 'queued'; }
+  try { await execOp(op, false); return 'sent'; }
+  catch (e) { if (isNetErr(e)) { enqueue(op); return 'queued'; } throw e; }
+}
+const same = (a, b) => (a ?? '') === (b ?? '') || (a != null && b != null && String(a) === String(b));
+async function execOp(op, fromQueue) {
+  if (op.t === 'insert') return rest.insert(op.table, op.rows);
+  if (op.t === 'update') return fromQueue && op.table === 'items' && op.expect ? execQueuedItemUpdate(op) : rest.update(op.table, op.ids, op.patch);
+  if (op.t === 'remove') return rest.remove(op.table, op.ids);
+  if (op.t === 'setting') return rest.upsertSetting(op.key, op.value);
+  if (op.t === 'month') {
+    // Mês criado sem internet: se alguém já criou este mês no servidor, vale o do servidor (sem duplicar)
+    const { data, error } = await sb.from(P('items')).select('id').eq('client_id', op.clientId).eq('ym', op.ym).is('deleted_at', null).limit(1);
+    if (error) throw error;
+    if (data.length) return { skipped: true };
+    return rest.insert('items', op.rows);
+  }
+}
+// Alteração feita sem internet num item: se outra pessoa mudou o MESMO campo depois, vale a dela (a mais recente)
+async function execQueuedItemUpdate(op) {
+  const { data, error } = await sb.from(P('items')).select('*').in('id', op.ids);
+  if (error) throw error;
+  const srv = data[0];
+  if (!srv) return { conflicts: [] };
+  const patch = { ...op.patch }; const conflicts = [];
+  if (srv.updated_by && srv.updated_by !== state.me?.id && srv.updated_at && new Date(srv.updated_at) > new Date(op.at)) {
+    for (const [k, old] of Object.entries(op.expect)) {
+      if (!same(srv[k], old) && !same(srv[k], patch[k])) {
+        conflicts.push({ itemId: srv.id, title: srv.title, field: k, who: srv.updated_by, mine: patch[k], theirs: srv[k] });
+        delete patch[k];
+        if (k === 'status') { delete patch.completed_at; delete patch.status_since; }
+        if (k === 'no_due') delete patch.due_date;
+      }
+    }
+    if (conflicts.length) {
+      delete patch.updated_at; delete patch.updated_by;
+      const it = item(srv.id); if (it) { for (const c of conflicts) it[c.field] = srv[c.field]; emit(); }
+    }
+  }
+  if (Object.keys(patch).length) await rest.update('items', op.ids, patch);
+  return { conflicts };
+}
+export function flush() {
+  if (DEMO || !sb || !state.me || flushing || !outbox.length) return flushing || Promise.resolve(null);
+  flushing = (async () => {
+    let sent = 0; const failed = [], conflicts = [];
+    while (outbox.length) {
+      const op = outbox[0];
+      try { const r = await execOp(op, true); if (r?.conflicts) conflicts.push(...r.conflicts); }
+      catch (e) {
+        op.tries = (op.tries || 0) + 1;
+        if (isNetErr(e) && op.tries < 30) { saveOutbox(); scheduleFlush(); break; }
+        console.warn('Alteração recusada pelo servidor', op, e); failed.push({ op, error: e });
+      }
+      outbox.shift(); sent++;
+      await saveOutbox(); syncChanged();
+    }
+    return { sent, failed, conflicts, done: !outbox.length };
+  })().finally(() => { flushing = null; syncChanged(); });
+  flushing.then((r) => {
+    if (!r?.done) return;
+    retryDelay = 3000;
+    if (r.sent) { reloadAll(); window.dispatchEvent(new CustomEvent('sync-done', { detail: r })); }
+  });
+  return flushing;
+}
+// Reaplica na tela o que ainda está na fila (os dados do servidor ainda não têm essas alterações)
+function applyOp(op) {
+  const arr = state[op.table];
+  if (op.t === 'insert' || op.t === 'month') {
+    if (!arr) return;
+    for (const r of op.rows) { const i = arr.findIndex(x => x.id === r.id); if (i >= 0) arr[i] = { ...arr[i], ...r }; else arr.push({ ...r }); }
+  } else if (op.t === 'update') { if (arr) for (const r of arr) if (op.ids.includes(r.id)) Object.assign(r, op.patch); }
+  else if (op.t === 'remove') { if (arr) state[op.table] = arr.filter(r => !op.ids.includes(r.id)); }
+  else if (op.t === 'setting') state.settings[op.key] = op.value;
+}
+const overlayPending = () => outbox.forEach(applyOp);
+const pendingPatch = (table, row) => { for (const op of outbox) if (op.t === 'update' && op.table === table && op.ids.includes(row.id)) Object.assign(row, op.patch); };
+
+// Ganchos da interface (perguntar à pessoa num conflito)
+export const hooks = { conflict: null };
+
+/* ---------------- Cópia local (abrir o app sem internet) ---------------- */
+let snapTimer = null;
+function saveSnapshot() {
+  if (DEMO || !state.ready || !state.me) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    const data = { v: 1, at: nowISO(), meId: state.me.id, settings: Object.entries(state.settings).map(([key, value]) => ({ key, value })), months: state.months, loaded: loadedDump() };
+    for (const t of TABLES) if (t !== 'settings') data[t] = state[t];
+    idbSet('snap:' + state.me.id, data);
+  }, 1200);
+}
+async function loadSnapshot(userId) {
+  const data = await idbGet('snap:' + userId);
+  if (!data || data.meId !== userId) return false;
+  hydrate(data);
+  state.months = data.months || null;
+  loadedRestore(data.loaded);
+  state.offlineSince = data.at;
+  return true;
+}
+
+/* ---------------- O que já foi baixado ----------------
+   Ao abrir, o app baixa só o mês atual e o anterior (+ pendências abertas de meses antigos,
+   lixeira, Log dos últimos 30 dias). Outros meses são buscados quando a pessoa pede. */
+const LOG_DAYS = 30;
+const loaded = { all: false, since: null, months: new Set(), clients: new Set(), logsSince: null, logsAll: false };
+const loadedDump = () => ({ all: loaded.all, since: loaded.since, months: [...loaded.months], clients: [...loaded.clients], logsSince: loaded.logsSince, logsAll: loaded.logsAll });
+function loadedRestore(d) {
+  if (!d) { loaded.all = true; return; }
+  Object.assign(loaded, { all: d.all, since: d.since, logsSince: d.logsSince, logsAll: d.logsAll });
+  loaded.months = new Set(d.months || []); loaded.clients = new Set(d.clients || []);
+}
+export const isMonthLoaded = (clientId, ym) => DEMO || loaded.all || loaded.clients.has(clientId) || (!!loaded.since && ym >= loaded.since) || loaded.months.has(clientId + '|' + ym);
+export const isClientFullyLoaded = (clientId) => DEMO || loaded.all || loaded.clients.has(clientId);
+export const logsLoadedSince = () => (DEMO || loaded.logsAll ? null : loaded.logsSince);
+const daysAgoISO = (n) => new Date(Date.now() - n * 864e5).toISOString();
+
+function mergeRows(table, rows) {
+  if (!state[table]) return;
+  for (const r of rows) {
+    if (!rowVisible(table, r)) continue;
+    const i = state[table].findIndex(x => x.id === r.id);
+    if (i >= 0) state[table][i] = { ...state[table][i], ...r }; else state[table].push(r);
+    pendingPatch(table, i >= 0 ? state[table][i] : r);
+  }
+}
+async function fetchCommentsFor(itemIds) {
+  for (let i = 0; i < itemIds.length; i += 150) {
+    const rows = await rest.fetchAll('comments', q => q.in('item_id', itemIds.slice(i, i + 150)));
+    mergeRows('comments', rows);
+  }
+}
+
+// Estado de carregamento de cada mês pedido: 'loading' | 'error'
+const monthJobs = new Map();
+const monthErr = new Map();
+export function monthLoadState(clientId, ym) {
+  if (isMonthLoaded(clientId, ym)) return 'ok';
+  const k = clientId + '|' + ym;
+  if (monthJobs.has(k)) return 'loading';
+  return monthErr.has(k) ? 'error' : 'idle';
+}
+// Garante que os meses pedidos estão no aparelho (baixa os que faltam)
+export function ensureMonths(clientIds, yms) {
+  if (DEMO || loaded.all || !sb) return Promise.resolve();
+  const pairs = [];
+  for (const c of clientIds) for (const y of yms) if (!isMonthLoaded(c, y) && !monthJobs.has(c + '|' + y)) pairs.push([c, y]);
+  const waiting = [];
+  for (const c of clientIds) for (const y of yms) { const j = monthJobs.get(c + '|' + y); if (j) waiting.push(j); }
+  if (!pairs.length) return Promise.all(waiting).then(() => {});
+  const cids = [...new Set(pairs.map(p => p[0]))], ys = [...new Set(pairs.map(p => p[1]))];
+  const job = (async () => {
+    const rows = await rest.fetchAll('items', q => q.in('client_id', cids).in('ym', ys));
+    mergeRows('items', rows);
+    await fetchCommentsFor(rows.map(r => r.id));
+    for (const [c, y] of pairs) { loaded.months.add(c + '|' + y); monthErr.delete(c + '|' + y); }
+    emit();
+  })();
+  const done = job.catch((e) => { for (const [c, y] of pairs) monthErr.set(c + '|' + y, e); emit(); throw e; })
+    .finally(() => { for (const [c, y] of pairs) monthJobs.delete(c + '|' + y); });
+  for (const [c, y] of pairs) monthJobs.set(c + '|' + y, done);
+  emit();
+  return Promise.all([done, ...waiting]).then(() => {});
+}
+// Pede o mês e não espera (para usar dentro do desenho da tela). Devolve o estado atual.
+export function needMonths(clientIds, yms) {
+  const st = clientIds.flatMap(c => yms.map(y => monthLoadState(c, y)));
+  if (st.includes('idle')) { ensureMonths(clientIds, yms).catch(() => {}); return 'loading'; }
+  return st.includes('loading') ? 'loading' : st.includes('error') ? 'error' : 'ok';
+}
+export const retryMonths = (clientIds, yms) => { for (const c of clientIds) for (const y of yms) monthErr.delete(c + '|' + y); return ensureMonths(clientIds, yms); };
+
+// Todos os meses de um cliente
+const clientJobs = new Map();
+export function ensureClientAll(clientId) {
+  if (isClientFullyLoaded(clientId) || !sb) return Promise.resolve();
+  if (clientJobs.has(clientId)) return clientJobs.get(clientId);
+  const job = (async () => {
+    const rows = await rest.fetchAll('items', q => q.eq('client_id', clientId));
+    mergeRows('items', rows);
+    await fetchCommentsFor(rows.map(r => r.id));
+    loaded.clients.add(clientId);
+    emit();
+  })().finally(() => clientJobs.delete(clientId));
+  clientJobs.set(clientId, job);
+  return job;
+}
+
+// Log mais antigo (o app abre com os últimos 30 dias)
+let logJob = null;
+export function ensureLogs(days) {
+  if (DEMO || loaded.logsAll || !sb) return Promise.resolve();
+  const since = days === 'all' ? null : daysAgoISO(Number(days));
+  if (since && loaded.logsSince && since >= loaded.logsSince) return Promise.resolve();
+  if (logJob) return logJob;
+  logJob = (async () => {
+    const until = loaded.logsSince;
+    const rows = await rest.fetchAll('logs', q => { if (since) q = q.gte('at', since); if (until) q = q.lt('at', until); return q; });
+    mergeRows('logs', rows);
+    if (since) loaded.logsSince = since; else loaded.logsAll = true;
+    emit();
+  })().finally(() => { logJob = null; });
+  return logJob;
+}
+
+// Histórico (Log) de um cliente num mês — usado nos indicadores de gestão
+const monthLogsLoaded = new Set(), monthLogJobs = new Map();
+export function needMonthLogs(clientId, ym) {
+  const k = clientId + '|' + ym;
+  if (DEMO || !sb || loaded.logsAll || monthLogsLoaded.has(k)) return 'ok';
+  // o Log dos últimos 30 dias já veio ao abrir: basta se o mês começou depois disso
+  if (loaded.logsSince && `${ym}-01` >= loaded.logsSince.slice(0, 10)) return 'ok';
+  if (monthLogJobs.has(k)) return 'loading';
+  const job = rest.fetchAll('logs', q => q.eq('client_id', clientId).eq('ym', ym))
+    .then(rows => { mergeRows('logs', rows); monthLogsLoaded.add(k); emit(); })
+    .catch(e => { console.warn(e); monthLogsLoaded.add(k); })
+    .finally(() => monthLogJobs.delete(k));
+  monthLogJobs.set(k, job);
+  return 'loading';
+}
+export const ensureMonthLogs = (clientId, ym) => { needMonthLogs(clientId, ym); return monthLogJobs.get(clientId + '|' + ym) || Promise.resolve(); };
+
+// Detalhe de um item (comentários e histórico completos), mesmo de meses antigos
+export async function ensureItem(id) {
+  if (DEMO || !sb) return item(id);
+  try {
+    if (!item(id)) { const { data, error } = await sb.from(P('items')).select('*').eq('id', id); if (error) throw error; mergeRows('items', data); }
+    const [cm, lg] = await Promise.all([
+      sb.from(P('comments')).select('*').eq('item_id', id),
+      sb.from(P('logs')).select('*').eq('item_id', id),
+    ]);
+    if (!cm.error) mergeRows('comments', cm.data);
+    if (!lg.error) mergeRows('logs', lg.data);
+    emit();
+  } catch (e) { if (!isNetErr(e)) console.warn(e); }
+  return item(id);
+}
+
+// Busca também nos meses que ainda não estão no aparelho
+export async function searchRemote(text) {
+  if (DEMO || !sb) return [];
+  const t = String(text).replace(/[,()*%\\:."']/g, ' ').trim();
+  if (t.length < 2) return [];
+  const { data, error } = await sb.from(P('items')).select('*').is('deleted_at', null).or(`title.ilike.*${t}*,notes.ilike.*${t}*`).order('ym', { ascending: false }).limit(80);
+  if (error) throw error;
+  mergeRows('items', data);
+  emit();
+  return data.map(r => r.id);
+}
+
+// Lista de meses de cada cliente (sem baixar os itens): { client_id, ym, total, done, open_n }
+async function fetchMonthList() {
+  const { data, error } = await sb.rpc('gp_months');
+  if (error) throw error;
+  return data || [];
+}
+
+const realtime = {
   subscribed: false,
   subscribe() {
     if (this.subscribed) return;
@@ -86,7 +410,7 @@ const remote = {
     for (const t of TABLES) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table: P(t) }, (p) => {
         const table = t;
-        if (table === 'settings') { if (p.new?.key) state.settings[p.new.key] = p.new.value; emit(); return; }
+        if (table === 'settings') { if (p.new?.key && !outbox.some(o => o.t === 'setting' && o.key === p.new.key)) state.settings[p.new.key] = p.new.value; emit(); return; }
         if (!state[table]) return;
         // Vínculo de clientes mudou: recarrega tudo (pode ter ganhado ou perdido um cliente)
         if (table === 'client_members' || (table === 'profiles' && p.new?.id === state.me?.id && p.new.is_admin !== state.me.is_admin)) { reloadAll(); return; }
@@ -96,20 +420,28 @@ const remote = {
         else {
           const i = state[table].findIndex(r => r.id === p.new.id);
           if (i >= 0) state[table][i] = { ...state[table][i], ...p.new }; else state[table].push(p.new);
+          pendingPatch(table, state[table][i >= 0 ? i : state[table].length - 1]);
           if (table === 'profiles' && p.new.id === state.me?.id) state.me = { ...state.me, ...p.new };
+          if (table === 'items' && state.months && !state.months.some(m => m.client_id === p.new.client_id && m.ym === p.new.ym)) state.months.push({ client_id: p.new.client_id, ym: p.new.ym, total: 0, done: 0, open_n: 0 });
         }
         emit();
       });
     }
-    // Se a conexão de tempo real cair e voltar, busca tudo de novo (nada do que aconteceu no meio se perde)
+    // Se a conexão de tempo real cair e voltar, busca tudo de novo e envia o que estava na fila
     let joined = false;
     ch.subscribe((status) => {
-      if (status === 'SUBSCRIBED') { if (joined) reloadAll(); joined = true; }
+      if (status === 'SUBSCRIBED') { if (joined) { if (outbox.length) flush(); else reloadAll(); } joined = true; }
     });
   },
 };
 
-const backend = () => DEMO ? local : remote;
+const queued = {
+  insert: (table, rows) => send({ t: 'insert', table, rows }),
+  update: (table, ids, patch) => send({ t: 'update', table, ids, patch }),
+  remove: (table, ids) => send({ t: 'remove', table, ids }),
+  upsertSetting: (key, value) => send({ t: 'setting', key, value }),
+};
+const backend = () => DEMO ? local : queued;
 
 function hydrate(db) {
   for (const t of TABLES) if (t !== 'settings') state[t] = (db[t] || []).map(r => ({ ...r }));
@@ -130,59 +462,112 @@ export async function init() {
     autoPurge();
     return { ok: true };
   }
-  sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gp-auth' } });
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return { ok: false, reason: 'login' };
+  sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gp-auth' }, global: { fetch: timedFetch } });
+  let session = null;
+  try { ({ data: { session } } = await sb.auth.getSession()); } catch (e) { console.warn('sessão', e); }
+  if (!session) {
+    // Sem internet a sessão salva não consegue ser renovada agora: abre com os dados guardados no aparelho
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('gp-auth') || 'null'); } catch {}
+    const user = saved?.user || saved?.currentSession?.user;
+    if (user?.id) return loadRemote(user);
+    return { ok: false, reason: 'login' };
+  }
   return loadRemote(session.user);
 }
 
 export async function loadRemote(user) {
+  outboxKey = 'outbox:' + user.id;
+  outbox = (await idbGet(outboxKey)) || [];
+  syncChanged();
   // Cria o perfil de quem já tinha conta no projeto (outros apps) e foi liberado pela Karoline
   try { await sb.rpc('gp_entrar'); } catch (e) { console.warn('gp_entrar', e); }
-  await fetchAllTables();
+  try { await fetchAllTables(); }
+  catch (e) {
+    // Sem internet: abre com a última cópia guardada neste aparelho (nada do que foi feito se perde)
+    if (!isNetErr(e.cause || e) || !(await loadSnapshot(user.id))) {
+      if (isNetErr(e.cause || e) && !(await idbGet('snap:' + user.id))) throw new Error('Sem internet. Abra o app uma vez com internet para ele guardar os dados neste aparelho.');
+      throw e;
+    }
+  }
+  overlayPending();
   state.me = state.profiles.find(p => p.id === user.id) || null;
   if (!state.me) return { ok: false, reason: 'not_allowed' };
   if (state.me.active === false) return { ok: false, reason: 'inactive' };
   scope();
   state.ready = true;
-  remote.subscribe();
+  realtime.subscribe();
   autoPurge();
+  onChange(saveSnapshot); saveSnapshot();
+  if (outbox.length) flush();
   return { ok: true };
 }
 async function fetchAllTables() {
   const db = {};
+  const prev = ymAdd(currentYM(), -1);
+  // Itens: mês anterior em diante + pendências abertas de meses antigos + lixeira
+  const OPEN_OLD = 'and(deleted_at.is.null,carried_to.is.null,or(status.in.(prod,aprov,pend,cli),and(status.eq.nao,due_date.not.is.null)))';
+  const FILTER = {
+    items: (q) => q.or(`ym.gte.${prev},deleted_at.not.is.null,${OPEN_OLD}`),
+    logs: (q) => q.gte('at', daysAgoISO(LOG_DAYS)),
+    comments: (q) => q.gte('created_at', daysAgoISO(120)),
+    notifications: (q) => q.gte('created_at', daysAgoISO(60)),
+  };
+  let months = null;
+  try { months = await fetchMonthList(); }
+  catch (e) { if (isNetErr(e)) { const err = new Error('Não foi possível carregar os dados. Verifique a internet e tente de novo.'); err.cause = e; throw err; } console.warn('Lista de meses indisponível: baixando tudo', e); }
+  const partial = !!months;
   // Se pendências, clientes ou pessoas não carregarem, o app NÃO abre vazio (senão alguém poderia "iniciar" de novo um mês que já existe)
   const ESSENCIAIS = ['profiles', 'clients', 'items'];
-  for (const t of TABLES) {
-    try { db[t] = await remote.fetchAll(t); }
+  await Promise.all(TABLES.map(async (t) => {
+    try { db[t] = await rest.fetchAll(t, partial ? FILTER[t] : null); }
     catch (e) {
       console.warn('Falha ao carregar', t, e);
-      if (ESSENCIAIS.includes(t)) throw new Error('Não foi possível carregar os dados. Verifique a internet e tente de novo.');
+      if (ESSENCIAIS.includes(t) || isNetErr(e)) { const err = new Error('Não foi possível carregar os dados. Verifique a internet e tente de novo.'); err.cause = e; throw err; }
       db[t] = [];
     }
-  }
+  }));
   hydrate(db);
+  state.months = months;
+  if (partial) {
+    loaded.all = false; loaded.since = prev; loaded.logsSince = daysAgoISO(LOG_DAYS);
+    loaded.months.clear(); loaded.clients.clear(); loaded.logsAll = false;
+  } else { loaded.all = true; loaded.logsAll = true; }
+  monthErr.clear();
+  state.offlineSince = null;
 }
-// Recarrega tudo do servidor (ex.: a Karoline vinculou ou tirou um cliente desta pessoa)
+// Recarrega do servidor (ex.: a Karoline vinculou ou tirou um cliente desta pessoa)
 let reloading = null;
-async function reloadAll() {
-  if (DEMO || reloading) return reloading;
+export async function reloadAll() {
+  if (DEMO || reloading || !state.ready) return reloading;
   reloading = (async () => {
     const meId = state.me?.id;
+    // guarda os meses que a pessoa já tinha aberto, para não sumirem da tela
+    const keepMonths = [...loaded.months], keepClients = [...loaded.clients], keepLogs = loaded.logsAll ? 'all' : null;
     try { await fetchAllTables(); } catch (e) { console.warn(e); return; }
+    overlayPending();
     state.me = state.profiles.find(p => p.id === meId) || state.me;
     scope(); emit();
+    try {
+      const byYm = {}; for (const k of keepMonths) { const [c, y] = k.split('|'); (byYm[y] ||= []).push(c); }
+      for (const [y, cs] of Object.entries(byYm)) await ensureMonths(cs, [y]);
+      for (const c of keepClients) await ensureClientAll(c);
+      if (keepLogs) await ensureLogs('all');
+    } catch (e) { console.warn(e); }
   })().finally(() => { reloading = null; });
   return reloading;
 }
 
-// Voltou para o app (aba visível de novo, computador acordou, internet voltou): busca o que mudou enquanto estava fora
+// Voltou para o app (aba visível de novo, computador acordou, internet voltou): envia a fila e busca o que mudou
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (state.ready && !DEMO && hiddenAt && Date.now() - hiddenAt > 20000) reloadAll();
+  if (!state.ready || DEMO) return;
+  if (outbox.length) flush();
+  else if (hiddenAt && Date.now() - hiddenAt > 20000) reloadAll();
 });
-window.addEventListener('online', () => { if (state.ready && !DEMO) reloadAll(); });
+window.addEventListener('online', () => { syncChanged(); if (state.ready && !DEMO) { retryDelay = 3000; if (outbox.length) flush(); else reloadAll(); } });
+window.addEventListener('offline', syncChanged);
 
 /* ---------------- Quem vê o quê ----------------
    Administradores (Karoline e Pedro) veem tudo. As demais pessoas só veem os clientes
@@ -267,21 +652,33 @@ export const secNum = (clientId, n) => clientSections(clientId).find(s => s.n ==
 export const waitingDays = () => Number(state.settings.waiting_days ?? 2);
 export const liveItems = () => state.items.filter(i => !i.deleted_at);
 export const monthItems = (clientId, ym) => state.items.filter(i => i.client_id === clientId && i.ym === ym && !i.deleted_at);
-export const clientMonths = (clientId) => [...new Set(state.items.filter(i => i.client_id === clientId && !i.deleted_at).map(i => i.ym))].sort();
+// Meses de um cliente (mais recente primeiro), com números: dos baixados calcula na hora; dos outros usa o resumo do servidor
+export function clientMonthList(clientId) {
+  const map = new Map();
+  for (const m of state.months || []) if (m.client_id === clientId) map.set(m.ym, { ym: m.ym, total: m.total, done: m.done, open: m.open_n, loaded: false });
+  for (const i of state.items) if (i.client_id === clientId && !i.deleted_at && !map.has(i.ym)) map.set(i.ym, { ym: i.ym });
+  for (const [ym, m] of map) {
+    if (!isMonthLoaded(clientId, ym)) continue;
+    const st = monthStats(monthItems(clientId, ym));
+    if (!st.total && !monthItems(clientId, ym).length) { map.delete(ym); continue; }
+    Object.assign(m, { total: st.total, done: st.done, open: st.open, overdue: st.overdue, loaded: true });
+  }
+  return [...map.values()].map(m => ({ ...m, pct: m.total ? Math.round(m.done / m.total * 100) : 0 })).sort((a, b) => b.ym.localeCompare(a.ym));
+}
 export const itemComments = (id) => state.comments.filter(c => c.item_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at));
 export const itemLogs = (id) => state.logs.filter(l => l.item_id === id).sort((a, b) => b.at.localeCompare(a.at));
 export const myNotifications = () => state.notifications.filter(n => n.user_id === state.me?.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
 export const unreadCount = () => myNotifications().filter(n => !n.read).length;
 
 /* ---------------- Log ---------------- */
-const FIELD_LABEL = { status: 'Status', title: 'Título', due_date: 'Prazo', no_due: 'Sem prazo', assignee_id: 'Responsável', notes: 'Observações', record_date: 'Gravação', post_date: 'Postagem', value: 'Valor', link: 'Link' };
+const FIELD_LABEL = { focus: 'Foco da semana', status: 'Status', title: 'Título', due_date: 'Prazo', no_due: 'Sem prazo', assignee_id: 'Responsável', notes: 'Observações', record_date: 'Gravação', post_date: 'Postagem', value: 'Valor', link: 'Link' };
 
 export function fmtField(field, v) {
   if (v === null || v === undefined || v === '') return '—';
   if (field === 'status') return STATUS[v] ? `${STATUS[v].emoji} ${STATUS[v].label}` : v;
   if (/_date$/.test(field)) return fmtDMY(v);
   if (field === 'assignee_id') return person(v)?.name || '—';
-  if (field === 'no_due') return v ? 'sim' : 'não';
+  if (field === 'no_due' || field === 'focus') return v ? 'sim' : 'não';
   const s = String(v);
   return s.length > 80 ? s.slice(0, 80) + '…' : s;
 }
@@ -358,10 +755,46 @@ export async function updateItem(id, patch) {
   if (pctBefore !== null && pctBefore < 100 && monthStats(monthItems(it.client_id, it.ym)).pct === 100) {
     window.dispatchEvent(new CustomEvent('month-complete', { detail: { client: client(it.client_id)?.name, ym: it.ym } }));
   }
-  try { await backend().update('items', [id], full); }
+  let r;
+  try { r = await sendItemUpdate(it, before, full, changes); }
   catch (e) { for (const k of Object.keys(full)) it[k] = before[k]; emit(); throw e; }
+  if (r === 'theirs') return 'theirs';
   await writeLogs(changes.map(([f, o, n]) => ({ ...ctx(it), action: 'alterou', field: FIELD_LABEL[f] || f, old_value: fmtField(f, o), new_value: fmtField(f, n) })));
   await itemRules(before, it);
+}
+
+// Grava a alteração de um item avisando se outra pessoa mudou o MESMO campo antes (edição simultânea)
+async function sendItemUpdate(it, before, full, changes) {
+  if (DEMO) return local.update('items', [it.id], full);
+  const expect = Object.fromEntries(changes.map(([k, o]) => [k, o]));
+  const queue = () => { enqueue({ t: 'update', table: 'items', ids: [it.id], patch: full, expect }); return 'queued'; };
+  if (outbox.length || navigator.onLine === false || !sb) return queue();
+  try {
+    let q = sb.from(P('items')).update(full).eq('id', it.id);
+    if (before.updated_at) q = q.eq('updated_at', before.updated_at);
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    if (data?.length) return 'sent';
+    // Nada gravado: alguém alterou este item depois que ele apareceu aqui (ou excluiu)
+    const { data: rows, error: e2 } = await sb.from(P('items')).select('*').eq('id', it.id);
+    if (e2) throw e2;
+    const srv = rows?.[0];
+    if (!srv) throw new Error('Este item foi excluído por outra pessoa.');
+    const clash = changes.filter(([k, old, nv]) => !same(srv[k], old) && !same(srv[k], nv));
+    if (clash.length && srv.updated_by !== state.me.id) {
+      const keepMine = hooks.conflict ? await hooks.conflict({ item: srv, clash, who: person(srv.updated_by), fmt: fmtField, label: (k) => FIELD_LABEL[k] || k }) : true;
+      if (!keepMine) { Object.assign(it, srv); emit(); return 'theirs'; }
+    }
+    const { error: e3 } = await sb.from(P('items')).update(full).eq('id', it.id);
+    if (e3) throw e3;
+    // o que a outra pessoa mudou em OUTROS campos continua valendo
+    for (const k of Object.keys(srv)) if (!(k in full)) it[k] = srv[k];
+    emit();
+    return 'sent';
+  } catch (e) {
+    if (isNetErr(e)) return queue();
+    throw e;
+  }
 }
 
 async function notifyAssigned(it) {
@@ -450,38 +883,61 @@ export function createMonth(clientId, ym, opts) {
 async function pullMonth(clientId, ym) {
   const { data, error } = await sb.from(P('items')).select('*').eq('client_id', clientId).eq('ym', ym);
   if (error) throw error;
-  for (const r of data) { const i = state.items.findIndex(x => x.id === r.id); if (i >= 0) state.items[i] = { ...state.items[i], ...r }; else state.items.push(r); }
+  mergeRows('items', data);
+  loaded.months.add(clientId + '|' + ym);
   emit();
   return data;
+}
+// Garante que o último mês antes deste (de onde vêm as pendências abertas) está no aparelho
+async function pullPrevMonth(clientId, ym) {
+  const { data, error } = await sb.from(P('items')).select('ym').eq('client_id', clientId).lt('ym', ym).is('deleted_at', null).order('ym', { ascending: false }).limit(1);
+  if (error) throw error;
+  if (data?.[0]?.ym && !isMonthLoaded(clientId, data[0].ym)) await pullMonth(clientId, data[0].ym);
 }
 async function createMonthOnce(clientId, ym, { carry = true } = {}) {
   const c = client(clientId);
   if (monthItems(clientId, ym).length) return [];
-  // O servidor já tem este mês? (a tela pode estar desatualizada ou outra pessoa acabou de criar)
-  if (!DEMO && (await pullMonth(clientId, ym)).some(i => !i.deleted_at)) return [];
+  let online = !DEMO;
+  if (!DEMO) {
+    if (outbox.length) await flush();
+    online = navigator.onLine !== false && !outbox.length && !!sb;
+  }
+  if (online) {
+    try {
+      // O servidor já tem este mês? (a tela pode estar desatualizada ou outra pessoa acabou de criar)
+      if ((await pullMonth(clientId, ym)).some(i => !i.deleted_at)) return [];
+      await pullPrevMonth(clientId, ym);
+    } catch (e) { if (!isNetErr(e)) throw e; online = false; }
+  }
   const prevYm = state.items.filter(i => i.client_id === clientId && i.ym < ym && !i.deleted_at).map(i => i.ym).sort().pop();
   const carryFrom = carry && prevYm ? state.items.filter(i => i.client_id === clientId && i.ym === prevYm && isOpen(i) && i.status !== 'nao') : [];
   // Os ids são fixos (cliente + mês + tópico + posição): se dois toques/aparelhos criarem o mesmo mês,
   // as duas tentativas geram os MESMOS ids e o banco aceita só uma (chave primária).
   // "gen" só muda se o mês já existiu e foi todo para a lixeira (para não colidir com os itens da lixeira).
   const gen = state.items.filter(i => i.client_id === clientId && i.ym === ym).length;
-  let items = null;
+  let items = null, queuedMonth = false;
   for (let tries = 0; tries < 3 && !items; tries++) {
     const built = buildMonthItems({ client: c, ym, template: clientSections(c), userId: state.me.id, carryFrom, salt: gen || tries ? `${gen}.${tries}` : '' });
     if (DEMO || !built.length) { items = built; break; }
-    try { await backend().insert('items', built); items = built; }
+    if (!online) { items = built; queuedMonth = true; break; }
+    try { await rest.insertStrict('items', built); items = built; }
     catch (e) {
-      if (!(e?.code === '23505' || /duplicate|unique/i.test(e?.message || ''))) throw e;
+      // sem internet no meio do caminho: o mês fica guardado e é enviado depois (sem duplicar)
+      if (isNetErr(e)) { items = built; queuedMonth = true; break; }
+      if (!isDup(e)) throw e;
       // Outra tentativa criou este mês ao mesmo tempo: só carrega o que ela criou
       if ((await pullMonth(clientId, ym)).some(i => !i.deleted_at)) return [];
     }
   }
   if (!items) throw new Error('Não foi possível iniciar o mês. Tente de novo.');
   for (const it of items) { const i = state.items.findIndex(x => x.id === it.id); if (i >= 0) state.items[i] = it; else state.items.push(it); }
+  if (!DEMO) loaded.months.add(clientId + '|' + ym);
+  if (state.months && !state.months.some(m => m.client_id === clientId && m.ym === ym)) state.months.push({ client_id: clientId, ym, total: 0, done: 0, open_n: 0 });
   const carriedIds = carryFrom.map(i => i.id);
   state.items.forEach(i => { if (carriedIds.includes(i.id)) i.carried_to = ym; });
   emit();
   if (DEMO) await backend().insert('items', items);
+  if (queuedMonth) enqueue({ t: 'month', table: 'items', clientId, ym, rows: items });
   if (carriedIds.length) await backend().update('items', carriedIds, { carried_to: ym });
   await writeLogs([{ client_id: clientId, item_id: null, ym, section: null, item_title: null, action: 'iniciou o mês', field: null, old_value: null, new_value: carriedIds.length ? `${carriedIds.length} pendência(s) vieram do mês anterior` : 'mês criado a partir do modelo' }]);
   return items;
@@ -561,7 +1017,7 @@ export async function addPerson({ name, email, is_admin = false }) {
   } else {
     const row = { id: uid(), email: email.trim().toLowerCase(), name, initials, color, is_admin, created_at: nowISO() };
     state.allowed_emails.push(row); emit();
-    await remote.insert('allowed_emails', [row]);
+    await backend().insert('allowed_emails', [row]);
   }
   await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'liberou acesso', field: null, old_value: null, new_value: `${name} (${email})` }]);
 }
@@ -608,7 +1064,7 @@ export async function setPersonClients(email, clientIds) {
 export async function removeAllowed(id) {
   if (!isAdmin()) return;
   state.allowed_emails = state.allowed_emails.filter(a => a.id !== id); emit();
-  await remote.remove('allowed_emails', [id]);
+  await backend().remove('allowed_emails', [id]);
 }
 
 /* ---------------- Configurações ---------------- */

@@ -1,8 +1,9 @@
 // Gestão - Pendências — inicialização, rotas e casca do app.
 import { CONFIG, DEMO } from './config.js';
 import { esc } from './util.js';
-import { state, init, onChange, emit, auth, loadRemote, unreadCount, item, client, isAdmin } from './store.js';
-import { ICON, avInner, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
+import { morphHTML } from './morph.js';
+import { state, init, onChange, emit, auth, loadRemote, unreadCount, item, client, isAdmin, syncState, hooks, person, ensureItem } from './store.js';
+import { ICON, avInner, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate, confirmSheet } from './ui.js';
 import { fmtNice } from './util.js';
 import { ymLabel } from './util.js';
 import { openItem, quickStatus, quickAdd, openNotifications, openSearch } from './sheets.js';
@@ -26,6 +27,23 @@ window.applyTheme = () => {
 };
 window.applyTheme();
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', window.applyTheme);
+
+/* ---------- Tamanho do texto (Dynamic Type) ----------
+   No iPhone/iPad o app usa o tamanho escolhido em Ajustes › Tela e Brilho › Tamanho do Texto.
+   Limite de 14 a 26 px para a tela não quebrar nos tamanhos de acessibilidade extremos. */
+const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function applyTextSize() {
+  if (!isAppleTouch) return;
+  const probe = document.createElement('span');
+  probe.style.cssText = 'font: -apple-system-body; position: absolute; visibility: hidden';
+  probe.textContent = 'A';
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  if (px) document.documentElement.style.fontSize = Math.min(26, Math.max(14, px)) + 'px';
+}
+applyTextSize();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTextSize(); });
 
 /* ---------- Rotas ---------- */
 const NAV = [
@@ -58,6 +76,7 @@ function renderShell() {
         <main id="view"></main>
       </div>
     </div>
+    <div class="sync-pill hidden" data-sync role="status" aria-live="polite"></div>
     <nav class="bottom-nav">${navBtns()}</nav>
     <button class="fab" data-fab aria-label="Nova pendência">${ICON.plus}</button>`;
   app.querySelector('[data-search]').onclick = openSearch;
@@ -113,13 +132,14 @@ function renderView() {
     default: html = renderHoje();
   }
   view.classList.toggle('enter', !sameRoute);
-  view.innerHTML = html;
+  // Mesma tela: atualiza só o que mudou (mantém rolagem, foco e o que está aberto). Tela nova: desenha do zero.
+  if (sameRoute && view.firstChild) morphHTML(view, html); else view.innerHTML = html;
   mount && mount();
   updateChrome();
   if (sameRoute) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
   onScroll();
   lastRouteKey = key;
-  if (r.name === 'item' && r.a && !activeSheet()) { history.replaceState(null, '', '#/hoje'); lastRouteKey = '#/hoje'; if (item(r.a)) openItem(r.a); }
+  if (r.name === 'item' && r.a && !activeSheet()) { const id = r.a; history.replaceState(null, '', '#/hoje'); lastRouteKey = '#/hoje'; ensureItem(id).then(it => { if (it) openItem(id); else toast('Item não encontrado. Ele pode ter sido excluído.', { type: 'info' }); }); }
 }
 
 document.addEventListener('focusout', () => setTimeout(() => { if (pending) renderView(); }, 50));
@@ -128,6 +148,35 @@ window.addEventListener('rerender', renderView);
 window.addEventListener('month-complete', (e) => celebrate(`🎉 ${e.detail.client}: ${ymLabel(e.detail.ym)} 100% concluído!`));
 
 initSwipe();
+
+/* ---------- Alterações aguardando envio (sem internet) ---------- */
+function updateSync() {
+  const el = app.querySelector('[data-sync]'); if (!el) return;
+  const { pending, online, sending } = syncState();
+  el.classList.toggle('hidden', !pending);
+  if (!pending) return;
+  const n = `${pending} ${pending === 1 ? 'alteração' : 'alterações'}`;
+  el.classList.toggle('off', !online);
+  el.innerHTML = `${online ? ICON.upload : ICON.cloudOff}<span>${online ? (sending ? `Enviando ${n}…` : `${n} aguardando envio`) : `Sem internet · ${n} ${pending === 1 ? 'guardada' : 'guardadas'} no aparelho`}</span>`;
+  el.setAttribute('aria-label', el.textContent);
+}
+window.addEventListener('sync-status', updateSync);
+window.addEventListener('sync-done', (e) => {
+  const { sent, failed, conflicts } = e.detail;
+  if (failed.length) toast(`${failed.length} ${failed.length === 1 ? 'alteração feita sem internet não pôde ser salva' : 'alterações feitas sem internet não puderam ser salvas'}: ${errMsg(failed[0].error)}`, { type: 'err', ms: 9000 });
+  else if (conflicts.length) {
+    const c = conflicts[0]; const who = person(c.who)?.name.split(' ')[0] || 'Outra pessoa';
+    toast(`${who} alterou "${c.title}" depois de você enquanto estava sem internet. Ficou a versão de ${who}${conflicts.length > 1 ? ` (e mais ${conflicts.length - 1})` : ''}.`, { type: 'info', ms: 9000 });
+  } else toast(`Conexão de volta: ${sent} ${sent === 1 ? 'alteração enviada' : 'alterações enviadas'}`);
+});
+// Edição simultânea: outra pessoa mudou o MESMO campo há pouco — a pessoa escolhe qual fica
+hooks.conflict = async ({ item: srv, clash, who, fmt, label }) => {
+  const nome = who?.name.split(' ')[0] || 'Outra pessoa';
+  const ago = Math.max(0, Math.round((Date.now() - new Date(srv.updated_at)) / 60000));
+  const quando = ago < 1 ? 'agora há pouco' : ago < 60 ? `há ${ago} min` : 'há pouco';
+  const det = clash.map(([k, , nv]) => `${label(k)}: ${nome} deixou "${fmt(k, srv[k])}"; você quer "${fmt(k, nv)}".`).join(' ');
+  return confirmSheet(`${nome} alterou isto ${quando}`, `"${srv.title}" — ${det}`, 'Manter o meu', false, `Manter o de ${nome}`);
+};
 
 /* ---------- Rolagem: título pequeno no topo e botão flutuante ---------- */
 let lastY = 0;
@@ -245,6 +294,7 @@ function handle(res) {
   if (/access_token|type=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/hoje');
   renderShell();
   renderView();
+  updateSync();
   onChange(() => { renderView(); activeSheet()?.refresh(); });
 }
 async function start(user) { handle(await loadRemote(user)); }
@@ -253,7 +303,7 @@ async function start(user) { handle(await loadRemote(user)); }
 // Se qualquer ação falhar (internet, servidor), a pessoa vê o motivo em vez de um botão "sem função".
 const errMsg = (e) => {
   const m = String(e?.message || e?.error_description || e || '');
-  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+  if (/Failed to fetch|NetworkError|Load failed|network|Tempo esgotado|abort/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
   if (/row-level security|permission denied/i.test(m)) return 'Você não tem permissão para isso.';
   return m || 'Algo deu errado. Tente de novo.';
 };
@@ -269,7 +319,7 @@ window.addEventListener('unhandledrejection', (e) => {
 (async () => {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(e => console.warn('SW', e));
-    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open-item' && item(e.data.id)) openItem(e.data.id); });
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open-item' && state.ready) ensureItem(e.data.id).then(it => it && openItem(e.data.id)); });
   }
   const recovery = /type=recovery/.test(location.hash);
   try {

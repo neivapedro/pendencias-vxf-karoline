@@ -1,6 +1,6 @@
 // Relatório em PDF com visual de dashboard (gerado no próprio aparelho).
 import { fmtDMY, fmtDM, ymLabel, isoToDate, fmtDateTime, nowISO, ymAdd, today, MONTHS_SHORT } from './util.js';
-import { STATUS, isInfo, isOpen, isPendencia, daysOpen, dailyPct, dueState, monthStats, clientHealth, sectionTitle, sectionNum } from './model.js';
+import { STATUS, isInfo, isOpen, isPendencia, daysOpen, dailyPct, dueState, monthStats, clientHealth, sectionTitle, sectionNum, indicators } from './model.js';
 import { client, template, monthItems, person, state, waitingDays, clientSections, secNum, sectionDef } from './store.js';
 import { CONFIG } from './config.js';
 
@@ -200,7 +200,19 @@ function clientPages(ctx, id, ym) {
     return;
   }
 
-  // Versão completa: atrasadas primeiro, depois resumo por seção e todas as seções
+  // Versão completa: indicadores de gestão, atrasadas, resumo por seção e todas as seções
+  const ind = indicators(items, state.logs.filter(l => l.client_id === id));
+  const dias = (d) => d === null ? '-' : d < 1 ? `${Math.max(1, Math.round(d * 24))} h` : `${d.toFixed(1).replace('.', ',')} d`;
+  const slow = ind.sections[0];
+  ensure(ctx, 36);
+  blockTitle(ctx, 'Indicadores de gestão');
+  kpis(ctx, [
+    { v: ind.onTime.pct === null ? '-' : `${ind.onTime.pct}%`, l: `No prazo (${ind.onTime.ok} de ${ind.onTime.n} com prazo)`, color: ind.onTime.pct !== null && ind.onTime.pct < 70 ? '#E2772F' : '#2F8656' },
+    { v: dias(ind.wait.avg), l: `Espera média do cliente (${ind.wait.n} itens)`, color: '#3A82BE' },
+    { v: ind.carriedOut, l: 'Passaram p/ o mês seguinte' },
+    { v: slow ? dias(slow.avg) : '-', l: slow ? `Mais lento: ${secNum(id, slow.n)} ${sectionTitle(sectionDef(slow.n), ym)}`.slice(0, 34) : 'Tópico mais lento' },
+  ]);
+
   const overdue = live.filter(i => dueState(i) === 'overdue');
   if (overdue.length) {
     blockTitle(ctx, `Atrasadas (${overdue.length})`, '#D24B40');

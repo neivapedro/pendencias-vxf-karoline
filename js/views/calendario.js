@@ -1,6 +1,6 @@
 import { esc, today, currentYM, ymAdd, ymLabel, toDateStr, parseDate, addDays, WEEKDAYS, MONTHS, fmtDM, relDay } from '../util.js';
 import { isInfo, sectionTitle, STATUS } from '../model.js';
-import { state, client, activeClients, sectionDef } from '../store.js';
+import { state, client, activeClients, sectionDef, needMonths } from '../store.js';
 import { ICON, statusDot, avatar, empty, ico, statusChip } from '../ui.js';
 
 const vs = { ym: null, sel: null, mode: 'month', clients: new Set(), weekStart: null };
@@ -44,6 +44,8 @@ const evRow = (e) => `<div class="item" role="button" data-open-item="${e.it.id}
 export function renderCalendario() {
   vs.ym ||= currentYM();
   vs.sel ||= today();
+  // meses ainda não baixados (navegando para trás) chegam em seguida; a tela se atualiza sozinha
+  const loadSt = needMonths(activeClients().map(c => c.id), [ymAdd(vs.ym, -1), vs.ym, ymAdd(vs.ym, 1)]);
   const evs = events();
   const byDay = {};
   for (const e of evs) (byDay[e.date] ||= []).push(e);
@@ -89,6 +91,7 @@ export function renderCalendario() {
   const title = vs.mode === 'month' ? ymLabel(vs.ym) : `Semana de ${fmtDM(vs.weekStart)} a ${fmtDM(addDays(vs.weekStart, 6))}`;
   return `<div class="container">
     <div class="page-head"><div><h1>Calendário</h1><div class="sub cal-legend">${Object.entries(TYPES).map(([k, v]) => `<span>${tIco(k, 14)}${v.label}</span>`).join('')}</div></div></div>
+    ${loadSt === 'loading' ? '<div class="loading-line" role="status"><span class="spin" aria-hidden="true"></span>Carregando este mês…</div>' : loadSt === 'error' ? '<div class="banner">Sem internet: este mês ainda não foi baixado para o aparelho. Mostrando o que já está guardado.</div>' : ''}
     <div class="row wrap" style="justify-content:space-between">
       <div class="month-switch"><button data-nav="-1" aria-label="Anterior">${ICON.chevL}</button><span class="lbl">${title}</span><button data-nav="1" aria-label="Próximo">${ICON.chevR}</button></div>
       <div class="row"><button class="chip ${vs.mode === 'month' ? 'on' : ''}" data-mode="month">Mês</button><button class="chip ${vs.mode === 'week' ? 'on' : ''}" data-mode="week">Semana</button><button class="chip" data-today>Hoje</button></div>

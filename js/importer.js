@@ -106,7 +106,7 @@ export function openImport(clientId, ym) {
   const render = () => {
     if (step === 'paste') return `<div class="sheet-head"><div class="grow"><h2>Importar do WhatsApp</h2><div class="muted small">${esc(c.name)} · ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
       <p class="muted small">Cole aqui a mensagem de pendências como vocês mandam hoje. O app separa por seção e lê os status pelos emojis (🟢🟡🟠🔴🔵⚪ ✅) e por palavras como "aguardando material do cliente" e "em criação". Você confere tudo antes de importar.</p>
-      <textarea class="input" style="min-height:40vh;font-size:13px" data-text placeholder="PENDÊNCIAS ${esc(c.name.toUpperCase())}&#10;&#10;CANVA&#10;Feed: Entregue ✅&#10;…">${esc(text)}</textarea>
+      <textarea class="input" style="min-height:40vh;font-size:0.7647rem" data-text placeholder="PENDÊNCIAS ${esc(c.name.toUpperCase())}&#10;&#10;CANVA&#10;Feed: Entregue ✅&#10;…">${esc(text)}</textarea>
       <button class="btn primary block" style="margin-top:12px" data-parse>Ler mensagem</button>`;
     return `<div class="sheet-head"><div class="grow"><h2>Conferir importação</h2><div class="muted small">${rows.filter(r => r.include).length} de ${rows.length} itens serão criados em ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
       <div class="import-preview">${rows.map((r, i) => `<div class="import-row">
