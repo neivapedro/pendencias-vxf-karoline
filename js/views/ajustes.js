@@ -113,7 +113,9 @@ function editPerson(id) {
       el.querySelector('[data-s]').onclick = async () => {
         const name = el.querySelector('[data-n]').value.trim(); const ini = el.querySelector('[data-i]').value.trim().toUpperCase();
         if (!name) return;
-        await updateProfile(id, { name, initials: ini || uniqueInitials(name, id), color, photo });
+        const btn = el.querySelector('[data-s]'); btn.disabled = true; btn.textContent = 'Salvando…';
+        try { await updateProfile(id, { name, initials: ini || uniqueInitials(name, id), color, photo }); }
+        catch (e) { btn.disabled = false; btn.textContent = 'Salvar'; toast('Não salvou: ' + (e?.message || e), 6000); return; }
         closeSheet(); toast('Salvo');
       };
     },

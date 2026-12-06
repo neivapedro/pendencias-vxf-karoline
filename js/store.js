@@ -394,10 +394,12 @@ export function uniqueInitials(name, exceptId) {
 export async function updateProfile(id, patch) {
   if (id !== state.me.id && !isAdmin()) return;
   const p = person(id); if (!p) return;
+  const before = Object.fromEntries(Object.keys(patch).map(k => [k, p[k]]));
   Object.assign(p, patch);
   if (id === state.me.id) state.me = p;
   emit();
-  await backend().update('profiles', [id], patch);
+  try { await backend().update('profiles', [id], patch); }
+  catch (e) { Object.assign(p, before); emit(); throw e; }
   if ('active' in patch || 'is_admin' in patch) {
     await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'alterou acesso', field: null, old_value: null, new_value: `${p.name}: ${patch.active === false ? 'acesso removido' : patch.active === true ? 'acesso reativado' : patch.is_admin ? 'administradora' : 'acesso padrão'}` }]);
   }

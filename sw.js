@@ -1,6 +1,6 @@
 // Service worker: funciona como app instalado, guarda os arquivos para abrir rápido
 // e recebe as notificações no celular.
-const VERSION = 'gp-v6';
+const VERSION = 'gp-v7';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/config.js', './js/util.js', './js/model.js', './js/store.js', './js/seed.js', './js/ui.js', './js/sheets.js',
@@ -22,7 +22,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    (e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' })).then(res => {
       const copy = res.clone();
       if (res.ok) caches.open(VERSION).then(c => c.put(e.request, copy));
       return res;
