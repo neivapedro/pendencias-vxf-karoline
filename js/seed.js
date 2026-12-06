@@ -116,5 +116,8 @@ export function seedDemo() {
     { id: uid(), user_id: P.karol.id, actor_id: P.s2.id, kind: 'mention', title: 'Social mencionou você', body: `Banzai · "Cool Girl": ${comments[0].body}`, item_id: coolGirl.id, client_id: bz.id, read: false, created_at: comments[0].created_at },
   ];
 
-  return { profiles, clients, items, comments, logs, notifications, allowed_emails: [], settings: [] };
+  // Quem vê cada cliente (administradores veem todos)
+  const link = (p, c) => ({ id: uid(), client_id: c.id, email: p.email, created_at: iso(prevStart) });
+  const client_members = [link(P.victor, bw), link(P.victor, bz), link(P.s1, bw), link(P.s2, bz)];
+  return { profiles, clients, items, comments, logs, notifications, allowed_emails: [], settings: [], client_members };
 }

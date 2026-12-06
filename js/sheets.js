@@ -1,7 +1,7 @@
 // Folhas de ação: detalhe do item, status rápido, nova pendência, notificações, busca.
 import { esc, fmtDateTime, fmtDMY, fmtNice, currentYM, ymLabel, ymName, norm, today } from './util.js';
 import { STATUS, STATUS_ORDER, statusIcon, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
-import { state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum } from './store.js';
+import { state, person, client, item, canSee, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum } from './store.js';
 import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue, haptic, empty, logVal } from './ui.js';
 
 // Seletor de status: lista vertical (status rápido) ou grade de altura igual (formulários)
@@ -18,9 +18,10 @@ export const monthBtn = (attr, value) => `<label class="date-btn">${ICON.calenda
 // Chave "Sem prazo"
 const noDueSwitch = (attr, on) => `<label class="switch-row"><span>Sem prazo</span><span class="switch"><input type="checkbox" ${attr} ${on ? 'checked' : ''}><span></span></span></label>`;
 
-const peoplePick = (cur, attr = 'data-set-assignee') => `<div class="people-pick">
+// Responsável: só aparece quem tem acesso a este cliente (administradores + pessoas vinculadas)
+const peoplePick = (cur, attr = 'data-set-assignee', clientId = null) => `<div class="people-pick">
   <button class="person-opt ${!cur ? 'on' : ''}" ${attr}=""><span class="av" style="--pc:var(--faint)">–</span>Ninguém</button>
-  ${state.profiles.filter(p => p.active !== false).map(p => `<button class="person-opt ${cur === p.id ? 'on' : ''}" ${attr}="${p.id}">${avSpan(p)}${esc(shortName(p))}</button>`).join('')}
+  ${state.profiles.filter(p => p.active !== false && (!clientId || canSee(clientId, p) || p.id === cur)).map(p => `<button class="person-opt ${cur === p.id ? 'on' : ''}" ${attr}="${p.id}">${avSpan(p)}${esc(shortName(p))}</button>`).join('')}
 </div>`;
 const shortName = (p) => { const f = p.name.split(' ')[0]; return state.profiles.filter(x => x.name.split(' ')[0] === f).length > 1 ? p.name : f; };
 
@@ -63,7 +64,7 @@ export function openItem(id) {
       ${it.carried_from ? `<div class="banner">Pendência que veio de ${ymName(it.carried_from)}.</div>` : ''}
       ${it.carried_to ? `<div class="banner">Esta pendência passou para ${ymName(it.carried_to)}. Atualize por lá.</div>` : ''}
       ${!info ? `
-      <div class="field"><span>Responsável</span>${peoplePick(it.assignee_id)}</div>
+      <div class="field"><span>Responsável</span>${peoplePick(it.assignee_id, 'data-set-assignee', it.client_id)}</div>
       <div class="field"><span>Prazo</span><div class="due-row">${dateBtn('data-f="due_date"', it.due_date, { disabled: it.no_due })}${noDueSwitch('data-f="no_due"', it.no_due)}</div></div>` : ''}
       ${isList || it.record_date || it.post_date ? `
       <div class="grid2">
@@ -135,7 +136,7 @@ function mountItem(el, sheet, id) {
 export function quickAdd({ clientId, ym, section } = {}) {
   const clients = activeClients();
   if (!clients.length) { toast(isAdmin() ? 'Cadastre um cliente em Ajustes primeiro' : 'Nenhum cliente cadastrado ainda'); return; }
-  const f = { client_id: clientId || clients[0].id, ym: ym || currentYM(), section: section || 16, title: '', status: 'pend', assignee_id: null, due_date: '', no_due: false, record_date: '', post_date: '' };
+  const f = { client_id: clients.some(c => c.id === clientId) ? clientId : clients[0].id, ym: ym || currentYM(), section: section || 16, title: '', status: 'pend', assignee_id: null, due_date: '', no_due: false, record_date: '', post_date: '' };
   const render = () => {
     const c = client(f.client_id);
     const secs = clientSections(c).filter(s => s.type !== 'periodos');
@@ -149,7 +150,7 @@ export function quickAdd({ clientId, ym, section } = {}) {
       <label class="field"><span>Seção</span><select class="input" data-q="section">${secs.map(s => `<option value="${s.n}" ${s.n === f.section ? 'selected' : ''}>${s.num} · ${esc(sectionTitle(s, f.ym))}</option>`).join('')}</select></label>
       <label class="field"><span>O que precisa ser feito?</span><input class="input" data-q="title" placeholder="Ex.: Reels aromaterapia" value="${esc(f.title)}" autocomplete="off"></label>
       <div class="field"><span>Status</span>${statusOptions(f.status)}</div>
-      <div class="field"><span>Responsável</span>${peoplePick(f.assignee_id, 'data-qa')}</div>
+      <div class="field"><span>Responsável</span>${peoplePick(f.assignee_id, 'data-qa', f.client_id)}</div>
       <div class="field"><span>Prazo</span><div class="due-row">${dateBtn('data-q="due_date"', f.due_date, { disabled: f.no_due })}${noDueSwitch('data-q="no_due"', f.no_due)}</div></div>
       ${isList ? `<div class="grid2">
         <div class="field"><span>Data de gravação</span>${dateBtn('data-q="record_date"', f.record_date)}</div>
@@ -164,6 +165,7 @@ export function quickAdd({ clientId, ym, section } = {}) {
         const k = inp.dataset.q;
         f[k] = inp.type === 'checkbox' ? inp.checked : k === 'section' ? Number(inp.value) : inp.value;
         if (k === 'no_due' && f.no_due) f.due_date = '';
+        if (k === 'client_id' && f.assignee_id && !canSee(f.client_id, person(f.assignee_id))) f.assignee_id = null;
         if (['client_id', 'section', 'no_due', 'ym'].includes(k)) { inp.blur(); sheet.refresh(); }
       }));
       el.querySelectorAll('[data-set-status]').forEach(b => b.onclick = () => { f.status = b.dataset.setStatus; sheet.refresh(); });

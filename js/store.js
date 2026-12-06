@@ -4,10 +4,10 @@ import { uid, nowISO, today, fmtDMY, addDays, diffDays, isoToDate } from './util
 import { STATUS, DEFAULT_SETTINGS, DEFAULT_TEMPLATE, buildMonthItems, isOpen, sectionTitle, initialsOf, PERSON_COLORS, monthStats } from './model.js';
 import { seedDemo } from './seed.js';
 
-const TABLES = ['profiles', 'clients', 'items', 'comments', 'logs', 'notifications', 'settings', 'allowed_emails'];
+const TABLES = ['profiles', 'clients', 'items', 'comments', 'logs', 'notifications', 'settings', 'allowed_emails', 'client_members'];
 
 export const state = {
-  me: null, profiles: [], clients: [], items: [], comments: [], logs: [], notifications: [], allowed_emails: [],
+  me: null, profiles: [], clients: [], items: [], comments: [], logs: [], notifications: [], allowed_emails: [], client_members: [],
   settings: { ...DEFAULT_SETTINGS }, demo: DEMO, ready: false,
 };
 
@@ -41,7 +41,7 @@ const local = {
 // Sincroniza abas abertas no mesmo aparelho (modo demo)
 window.addEventListener('storage', (e) => {
   if (!DEMO || e.key !== LS_KEY) return;
-  local.load(); hydrate(local.db); emit();
+  local.load(); hydrate(local.db); state.me = state.profiles.find(p => p.id === state.me?.id) || state.me; scope(); emit();
 });
 
 /* ---------------- Backend Supabase ---------------- */
@@ -87,6 +87,10 @@ const remote = {
         const table = t;
         if (table === 'settings') { if (p.new?.key) state.settings[p.new.key] = p.new.value; emit(); return; }
         if (!state[table]) return;
+        // Vínculo de clientes mudou: recarrega tudo (pode ter ganhado ou perdido um cliente)
+        if (table === 'client_members' || (table === 'profiles' && p.new?.id === state.me?.id && p.new.is_admin !== state.me.is_admin)) { reloadAll(); return; }
+        // Quem não é administrador nunca guarda nada de cliente que não vê
+        if (p.eventType !== 'DELETE' && !rowVisible(table, p.new)) return;
         if (p.eventType === 'DELETE') state[table] = state[table].filter(r => r.id !== p.old.id);
         else {
           const i = state[table].findIndex(r => r.id === p.new.id);
@@ -116,6 +120,7 @@ export async function init() {
     hydrate(local.db);
     const meId = localStorage.getItem('radar-demo-me') || state.profiles.find(p => p.is_admin)?.id;
     state.me = state.profiles.find(p => p.id === meId) || state.profiles[0];
+    scope();
     state.ready = true;
     autoPurge();
     return { ok: true };
@@ -129,6 +134,17 @@ export async function init() {
 export async function loadRemote(user) {
   // Cria o perfil de quem já tinha conta no projeto (outros apps) e foi liberado pela Karoline
   try { await sb.rpc('gp_entrar'); } catch (e) { console.warn('gp_entrar', e); }
+  await fetchAllTables();
+  state.me = state.profiles.find(p => p.id === user.id) || null;
+  if (!state.me) return { ok: false, reason: 'not_allowed' };
+  if (state.me.active === false) return { ok: false, reason: 'inactive' };
+  scope();
+  state.ready = true;
+  remote.subscribe();
+  autoPurge();
+  return { ok: true };
+}
+async function fetchAllTables() {
   const db = {};
   // Se pendências, clientes ou pessoas não carregarem, o app NÃO abre vazio (senão alguém poderia "iniciar" de novo um mês que já existe)
   const ESSENCIAIS = ['profiles', 'clients', 'items'];
@@ -141,13 +157,52 @@ export async function loadRemote(user) {
     }
   }
   hydrate(db);
-  state.me = state.profiles.find(p => p.id === user.id) || null;
-  if (!state.me) return { ok: false, reason: 'not_allowed' };
-  if (state.me.active === false) return { ok: false, reason: 'inactive' };
-  state.ready = true;
-  remote.subscribe();
-  autoPurge();
-  return { ok: true };
+}
+// Recarrega tudo do servidor (ex.: a Karoline vinculou ou tirou um cliente desta pessoa)
+let reloading = null;
+async function reloadAll() {
+  if (DEMO || reloading) return reloading;
+  reloading = (async () => {
+    const meId = state.me?.id;
+    try { await fetchAllTables(); } catch (e) { console.warn(e); return; }
+    state.me = state.profiles.find(p => p.id === meId) || state.me;
+    scope(); emit();
+  })().finally(() => { reloading = null; });
+  return reloading;
+}
+
+/* ---------------- Quem vê o quê ----------------
+   Administradores (Karoline e Pedro) veem tudo. As demais pessoas só veem os clientes
+   que um administrador vinculou a elas. O banco (RLS) já garante isso; aqui é uma 2ª trava. */
+const emailOf = (p) => (p?.email || '').trim().toLowerCase();
+export function canSee(clientId, who = state.me) {
+  if (!who || who.active === false) return false;
+  if (who.is_admin) return true;
+  const e = emailOf(who);
+  return !!e && state.client_members.some(m => m.client_id === clientId && m.email === e);
+}
+export const clientsOfEmail = (email) => state.client_members.filter(m => m.email === (email || '').toLowerCase()).map(m => m.client_id);
+function rowVisible(table, r) {
+  if (!state.me || state.me.is_admin || !r) return true;
+  if (table === 'clients') return canSee(r.id);
+  if (table === 'items') return canSee(r.client_id);
+  if (table === 'comments') return state.items.some(i => i.id === r.item_id) || canSee(r.client_id);
+  if (table === 'logs') return !!r.client_id && canSee(r.client_id);
+  if (table === 'notifications') return !r.client_id || canSee(r.client_id);
+  if (table === 'allowed_emails') return false;
+  return true;
+}
+function scope() {
+  if (!state.me || state.me.is_admin) return;
+  const ok = new Set(state.clients.filter(c => canSee(c.id)).map(c => c.id));
+  state.clients = state.clients.filter(c => ok.has(c.id));
+  state.items = state.items.filter(i => ok.has(i.client_id));
+  const itemIds = new Set(state.items.map(i => i.id));
+  state.comments = state.comments.filter(c => itemIds.has(c.item_id));
+  state.logs = state.logs.filter(l => l.client_id && ok.has(l.client_id));
+  state.notifications = state.notifications.filter(n => !n.client_id || ok.has(n.client_id));
+  state.client_members = state.client_members.filter(m => ok.has(m.client_id));
+  state.allowed_emails = [];
 }
 
 export const auth = {
@@ -161,7 +216,9 @@ export const auth = {
 
 export function demoSwitchUser(id) {
   localStorage.setItem('radar-demo-me', id);
+  hydrate(local.db);
   state.me = state.profiles.find(p => p.id === id);
+  scope();
   emit();
 }
 export function demoReset() { local.reset(); localStorage.removeItem('radar-demo-me'); location.reload(); }
@@ -229,7 +286,7 @@ const ctx = (it) => ({ client_id: it.client_id, item_id: it.id, ym: it.ym, secti
 export async function notify(userIds, n) {
   const ids = [...new Set(userIds)].filter(id => id && id !== state.me.id);
   const rows = ids.filter(id => {
-    const p = person(id); return p && p.active !== false && (p.prefs?.[n.kind] !== false);
+    const p = person(id); return p && p.active !== false && (p.prefs?.[n.kind] !== false) && (!n.client_id || canSee(n.client_id, p));
   }).map(id => ({ id: uid(), user_id: id, created_at: nowISO(), read: false, actor_id: state.me.id, ...n }));
   if (!rows.length) return;
   state.notifications.push(...rows);
@@ -500,6 +557,25 @@ export async function updateProfile(id, patch) {
     await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'alterou acesso', field: null, old_value: null, new_value: `${p.name}: ${patch.active === false ? 'acesso removido' : patch.active === true ? 'acesso reativado' : patch.is_admin ? 'administradora' : 'acesso padrão'}` }]);
   }
 }
+// Define quais clientes uma pessoa (pelo e-mail) vê. Só administradores.
+export async function setPersonClients(email, clientIds) {
+  if (!isAdmin()) return;
+  email = (email || '').trim().toLowerCase(); if (!email) return;
+  const cur = state.client_members.filter(m => m.email === email);
+  const add = clientIds.filter(id => !cur.some(m => m.client_id === id)).map(client_id => ({ id: uid(), client_id, email, created_by: state.me.id, created_at: nowISO() }));
+  const del = cur.filter(m => !clientIds.includes(m.client_id));
+  if (!add.length && !del.length) return;
+  const before = state.client_members.slice();
+  state.client_members = state.client_members.filter(m => !del.includes(m)).concat(add); emit();
+  try {
+    if (add.length) await backend().insert('client_members', add);
+    if (del.length) await backend().remove('client_members', del.map(m => m.id));
+  } catch (e) { state.client_members = before; emit(); throw e; }
+  const who = [...state.profiles, ...state.allowed_emails].find(p => emailOf(p) === email);
+  const nomes = (ids) => ids.map(id => client(id)?.name).filter(Boolean).join(', ');
+  await writeLogs([{ client_id: null, item_id: null, ym: null, section: null, item_title: null, action: 'alterou os clientes de', field: who?.name || email, old_value: nomes(cur.map(m => m.client_id)) || '—', new_value: nomes(clientIds) || '—' }]);
+}
+
 export async function removeAllowed(id) {
   if (!isAdmin()) return;
   state.allowed_emails = state.allowed_emails.filter(a => a.id !== id); emit();
@@ -536,7 +612,7 @@ export function exportBackup() {
 export async function importBackupDemo(data) {
   if (!DEMO) throw new Error('Restauração automática disponível só no modo demonstração.');
   const db = {}; for (const t of TABLES) db[t] = data[t] || [];
-  local.db = db; local.save(); hydrate(db); emit();
+  local.db = db; local.save(); hydrate(db); state.me = state.profiles.find(p => p.id === state.me?.id) || state.profiles.find(p => p.is_admin) || state.profiles[0]; scope(); emit();
 }
 
 export { DEMO, diffDays };

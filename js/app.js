@@ -1,7 +1,7 @@
 // Gestão - Pendências — inicialização, rotas e casca do app.
 import { CONFIG, DEMO } from './config.js';
 import { esc } from './util.js';
-import { state, init, onChange, emit, auth, loadRemote, unreadCount, item, client } from './store.js';
+import { state, init, onChange, emit, auth, loadRemote, unreadCount, item, client, isAdmin } from './store.js';
 import { ICON, avInner, logoSVG, showPersonPop, activeSheet, closeSheet, toast, celebrate } from './ui.js';
 import { fmtNice } from './util.js';
 import { ymLabel } from './util.js';
@@ -33,7 +33,7 @@ const NAV = [
   { key: 'clientes', label: 'Clientes', icon: ICON.clients },
   { key: 'calendario', label: 'Calendário', icon: ICON.calendar },
   { key: 'log', label: 'Log', icon: ICON.log },
-  { key: 'relatorios', label: 'Relatórios', icon: ICON.report },
+  { key: 'relatorios', label: 'Relatórios', icon: ICON.report, admin: true }, // só administradores (Karoline e Pedro)
 ];
 const route = () => {
   const parts = (location.hash.replace(/^#\/?/, '') || 'hoje').split('/');
@@ -42,7 +42,7 @@ const route = () => {
 const navKey = (r) => r.name === 'cliente' ? 'clientes' : r.name === 'item' ? 'hoje' : r.name;
 
 function renderShell() {
-  const navBtns = (cls) => NAV.map(n => `<a class="nav-btn" data-nav="${n.key}" href="#/${n.key}">${n.icon}<span>${n.label}</span></a>`).join('');
+  const navBtns = (cls) => NAV.map(n => `<a class="nav-btn ${n.admin && !isAdmin() ? 'hidden' : ''}" ${n.admin ? 'data-admin-only' : ''} data-nav="${n.key}" href="#/${n.key}">${n.icon}<span>${n.label}</span></a>`).join('');
   app.innerHTML = `
     <div class="shell">
       <nav class="side-nav"><div class="brand">${logoSVG(32)}<div class="brand-title ellipsis" title="${esc(CONFIG.APP_NAME)}">${esc(CONFIG.APP_NAME)}</div></div>${navBtns()}
@@ -76,6 +76,8 @@ function updateChrome() {
   // Na tela do cliente já existe o botão "+ Pendência"; o botão flutuante sai para não duplicar
   app.querySelector('[data-fab]')?.classList.toggle('hidden', !!document.querySelector('#view [data-add]'));
   app.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === navKey(r)));
+  // Relatórios: só administradores (se o papel mudar com o app aberto, o menu acompanha)
+  app.querySelectorAll('[data-admin-only]').forEach(a => a.classList.toggle('hidden', !isAdmin()));
   const n = unreadCount();
   const dot = app.querySelector('[data-bell-count]');
   dot.textContent = n > 9 ? '9+' : n; dot.classList.toggle('hidden', !n);
@@ -102,7 +104,9 @@ function renderView() {
     case 'cliente': html = renderCliente(r.a, r.b); mount = () => mountCliente(view, r.a, r.b); break;
     case 'calendario': html = renderCalendario(); mount = () => mountCalendario(view); break;
     case 'log': html = renderLog(); mount = () => mountLog(view); break;
-    case 'relatorios': html = renderRelatorios(); mount = () => mountRelatorios(view); break;
+    case 'relatorios':
+      if (!isAdmin()) { history.replaceState(null, '', '#/hoje'); html = renderHoje(); break; }
+      html = renderRelatorios(); mount = () => mountRelatorios(view); break;
     case 'ajustes': html = renderAjustes(r.a); mount = () => mountAjustes(view, r.a); break;
     default: html = renderHoje();
   }

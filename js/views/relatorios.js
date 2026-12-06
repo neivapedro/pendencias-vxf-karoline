@@ -1,5 +1,5 @@
 import { esc, currentYM, ymLabel } from '../util.js';
-import { activeClients, client, monthItems } from '../store.js';
+import { activeClients, client, monthItems, isAdmin } from '../store.js';
 import { monthStats } from '../model.js';
 import { ICON, openSheet, closeSheet, toast, clientBadge } from '../ui.js';
 import { generatePDF, shareFile, loadJsPDF } from '../report-pdf.js';
@@ -73,6 +73,7 @@ function showText(clientIds, ym, version) {
 
 // Atalho usado na tela do cliente
 export function openReport({ clientId, ym, mode }) {
+  if (!isAdmin()) return; // relatórios: só administradores
   if (mode === 'pdf') loadJsPDF().catch(() => {});
   let version = 'full';
   openSheet(() => `<div class="sheet-head"><div class="grow"><h2>${mode === 'pdf' ? 'Relatório em PDF' : 'Texto para WhatsApp'}</h2><div class="muted small">${esc(client(clientId)?.name)} · ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>

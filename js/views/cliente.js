@@ -40,7 +40,7 @@ export function renderCliente(id, ym) {
   }
 
   const tabs = `<div class="tabs-bar"><div class="tabs" role="tablist"><button role="tab" class="${vs.tab === 'lista' ? 'on' : ''}" data-tab="lista">Pendências</button><button role="tab" class="${vs.tab === 'quadro' ? 'on' : ''}" data-tab="quadro">Quadro</button><button role="tab" class="${vs.tab === 'painel' ? 'on' : ''}" data-tab="painel">${ICON.chart.replace('<svg', '<svg width="15" height="15"')} Painel</button></div>
-    ${vs.tab === 'painel' ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>` : ''}</div>`;
+    ${vs.tab === 'painel' && isAdmin() ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>` : ''}</div>`;
   if (vs.tab === 'painel') return `<div class="container">${head}${tabs}${renderPainel(id, ym)}</div>`;
   if (vs.tab === 'quadro') return `<div class="container wide">${head}${tabs}${renderQuadro(id, ym)}</div>`;
 
@@ -59,8 +59,8 @@ export function renderCliente(id, ym) {
 
   const toolbar = `<div class="toolbar" style="margin-top:12px">
     <button class="btn sm primary" data-add>${ICON.plus} Pendência</button>
-    <button class="btn sm" data-pdf>${ICON.pdf} PDF</button>
-    <button class="btn sm" data-txt>${ICON.whats} Texto WhatsApp</button>
+    ${isAdmin() ? `<button class="btn sm" data-pdf>${ICON.pdf} PDF</button>
+    <button class="btn sm" data-txt>${ICON.whats} Texto WhatsApp</button>` : ''}
     <button class="btn sm" data-imp>${ICON.import} Importar</button>
     ${isAdmin() ? `<button class="btn sm" data-hide>${ICON.eye} Tópicos</button>` : ''}
   </div>

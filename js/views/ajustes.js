@@ -3,6 +3,7 @@ import { CLIENT_COLORS, PERSON_COLORS, NOTIF_TYPES, sectionTitle, sectionNum, DE
 import {
   state, isAdmin, updateProfile, addPerson, removeAllowed, addClient, updateClient, client, template, setSetting,
   restoreItem, purgeItem, exportBackup, importBackupDemo, demoSwitchUser, demoReset, auth, waitingDays, person, uniqueInitials,
+  activeClients, clientsOfEmail, setPersonClients,
 } from '../store.js';
 import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, clientBadge, imageToDataURL, cropImage } from '../ui.js';
 import { enablePush, pushPermission, isIOS, isStandalone } from '../push.js';
@@ -53,10 +54,12 @@ export function renderAjustes(sub) {
 }
 
 export function mountAjustes(root, sub) {
-  if (sub === 'pessoas') return mountPessoas(root);
-  if (sub === 'clientes') return mountClientes(root);
-  if (sub === 'modelo') return mountModelo(root);
-  if (sub === 'lixeira') return mountLixeira(root);
+  if (isAdmin()) {
+    if (sub === 'pessoas') return mountPessoas(root);
+    if (sub === 'clientes') return mountClientes(root);
+    if (sub === 'modelo') return mountModelo(root);
+    if (sub === 'lixeira') return mountLixeira(root);
+  }
   const me = state.me;
   root.querySelector('[data-edit-me]').onclick = () => editPerson(me.id);
   root.querySelector('[data-push]').onclick = async () => { const r = await enablePush(); toast(r.msg); window.dispatchEvent(new Event('rerender')); };
@@ -123,20 +126,55 @@ function editPerson(id) {
   });
 }
 
+/* ---------- Clientes de cada pessoa ---------- */
+// Chips para escolher clientes (vários)
+const clientChips = (sel, attr) => `<div class="chips wrap">${activeClients().map(c => `<button type="button" class="chip ${sel.includes(c.id) ? 'on' : ''}" ${attr}="${c.id}"><i style="background:${c.color}"></i>${esc(c.name)}</button>`).join('')}</div>`;
+// Texto que aparece embaixo do nome: quais clientes a pessoa vê
+function accessLine(p) {
+  if (p.is_admin) return '<div class="small acc-all">Administrador · vê todos os clientes</div>';
+  const names = clientsOfEmail(p.email).map(id => client(id)).filter(c => c && !c.archived).map(c => esc(c.name));
+  return names.length ? `<div class="small acc-list">Vê: ${names.join(', ')}</div>` : '<div class="small acc-none">Nenhum cliente vinculado · não vê nada</div>';
+}
+function editAccess(email, name) {
+  email = (email || '').toLowerCase();
+  let sel = clientsOfEmail(email).filter(id => activeClients().some(c => c.id === id));
+  openSheet(() => `<div class="sheet-head"><div class="grow"><h2>Clientes de ${esc(name)}</h2><div class="muted small">Ela só vê no app os clientes marcados aqui.</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
+    ${activeClients().length ? clientChips(sel, 'data-acc') : '<p class="muted">Nenhum cliente cadastrado ainda.</p>'}
+    <div class="row" style="margin:12px 0 4px;gap:8px"><button class="btn sm" data-acc-all>Marcar todos</button><button class="btn sm" data-acc-none>Desmarcar todos</button></div>
+    <button class="btn primary block" style="margin-top:10px" data-s>Salvar</button>`, {
+    onMount: (el, sheet) => {
+      el.querySelector('[data-close]').onclick = closeSheet;
+      el.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => { const id = b.dataset.acc; sel = sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id]; sheet.refresh(); });
+      el.querySelector('[data-acc-all]').onclick = () => { sel = activeClients().map(c => c.id); sheet.refresh(); };
+      el.querySelector('[data-acc-none]').onclick = () => { sel = []; sheet.refresh(); };
+      el.querySelector('[data-s]').onclick = async () => {
+        const btn = el.querySelector('[data-s]'); btn.disabled = true; btn.textContent = 'Salvando…';
+        // clientes arquivados que já estavam vinculados continuam vinculados
+        const archived = clientsOfEmail(email).filter(id => client(id)?.archived);
+        try { await setPersonClients(email, [...sel, ...archived]); }
+        catch (e) { btn.disabled = false; btn.textContent = 'Salvar'; toast('Não salvou: ' + (e?.message || e), 6000); return; }
+        closeSheet(); toast('Clientes atualizados');
+      };
+    },
+  });
+}
+
+let newSel = [];
 function pessoas() {
   const pending = state.allowed_emails.filter(a => !state.profiles.some(p => (p.email || '').toLowerCase() === a.email.toLowerCase()));
   return `<div class="container">${back('Pessoas e acessos', 'Quem você liberar aqui entra com o próprio e-mail e cria a senha no primeiro acesso.')}
     <div class="card pad">
       <div class="grid2"><label class="field"><span>Nome</span><input class="input" data-pn placeholder="Ex.: Ana Souza"></label><label class="field"><span>E-mail</span><input class="input" type="email" data-pe placeholder="ana@email.com" autocapitalize="off"></label></div>
+      <div class="field"><span>Clientes que ela vai ver</span>${activeClients().length ? clientChips(newSel, 'data-pc') : '<div class="muted small">Cadastre um cliente em Ajustes › Clientes.</div>'}</div>
       <button class="btn primary block" data-padd>Liberar acesso</button>
       <div class="muted small" style="margin-top:8px">Depois é só mandar o link do app para a pessoa. Ela toca em <b>Primeiro acesso</b>, digita este e-mail e cria a senha.</div>
     </div>
     <div class="section-title">Com acesso <span class="count">${state.profiles.length}</span></div>
-    <div class="card list">${state.profiles.map(p => row(`${avatar(p.id, { size: 'lg' })}<span class="grow"><b>${esc(p.name)}</b>${p.id === state.me.id ? ' <span class="muted small">(você)</span>' : ''}<div class="muted small">${esc(p.email || '')}${p.active === false ? ' · <span style="color:var(--danger)">acesso removido</span>' : ''}</div></span>
-      <button class="btn sm" data-pedit="${p.id}">Editar</button>${p.id !== state.me.id ? `<button class="btn sm ${p.active === false ? '' : 'danger'}" data-ptoggle="${p.id}">${p.active === false ? 'Reativar' : 'Remover'}</button>` : ''}`)).join('')}</div>
+    <div class="card list">${state.profiles.map(p => row(`${avatar(p.id, { size: 'lg' })}<span class="grow"><b>${esc(p.name)}</b>${p.id === state.me.id ? ' <span class="muted small">(você)</span>' : ''}<div class="muted small">${esc(p.email || '')}${p.active === false ? ' · <span style="color:var(--danger)">acesso removido</span>' : ''}</div>${accessLine(p)}</span>
+      <div class="p-actions">${p.is_admin ? '' : `<button class="btn sm" data-pacc="${esc(p.email || '')}" data-pname="${esc(p.name)}">Clientes</button>`}<button class="btn sm" data-pedit="${p.id}">Editar</button>${p.id !== state.me.id ? `<button class="btn sm ${p.active === false ? '' : 'danger'}" data-ptoggle="${p.id}">${p.active === false ? 'Reativar' : 'Remover'}</button>` : ''}</div>`, 'data-prow')).join('')}</div>
     ${pending.length ? `<div class="section-title">Aguardando primeiro acesso <span class="count">${pending.length}</span></div>
-    <div class="card list">${pending.map(a => row(`<span class="av lg" style="--pc:${a.color}">${esc(a.initials)}</span><span class="grow"><b>${esc(a.name)}</b><div class="muted small">${esc(a.email)}</div></span><button class="btn sm danger" data-pdel="${a.id}">Cancelar</button>`)).join('')}</div>` : ''}
-    <p class="muted small" style="margin-top:14px">A função de administradora (excluir, configurar) fica só com você e não aparece para as outras pessoas.</p>
+    <div class="card list">${pending.map(a => row(`<span class="av lg" style="--pc:${a.color}">${esc(a.initials)}</span><span class="grow"><b>${esc(a.name)}</b><div class="muted small">${esc(a.email)}</div>${accessLine(a)}</span><div class="p-actions">${a.is_admin ? '' : `<button class="btn sm" data-pacc="${esc(a.email)}" data-pname="${esc(a.name)}">Clientes</button>`}<button class="btn sm danger" data-pdel="${a.id}">Cancelar</button></div>`, 'data-prow')).join('')}</div>` : ''}
+    <p class="muted small" style="margin-top:14px">Administradores (Karoline e Pedro) veem todos os clientes, os Relatórios e as configurações. As demais pessoas só veem os clientes vinculados a elas em <b>Clientes</b>.</p>
   </div>`;
 }
 function mountPessoas(root) {
@@ -144,8 +182,17 @@ function mountPessoas(root) {
     const name = root.querySelector('[data-pn]').value.trim(), email = root.querySelector('[data-pe]').value.trim().toLowerCase();
     if (!name || !/^\S+@\S+\.\S+$/.test(email)) return toast('Preencha nome e e-mail válidos');
     if ([...state.profiles, ...state.allowed_emails].some(p => (p.email || '').toLowerCase() === email)) return toast('Este e-mail já tem acesso');
-    await addPerson({ name, email }); toast(`Acesso liberado para ${name.split(' ')[0]}`);
+    if (activeClients().length && !newSel.length && !(await confirmSheet('Nenhum cliente marcado', `${name.split(' ')[0]} vai entrar no app sem ver nenhum cliente. Você pode vincular depois em "Clientes". Continuar?`, 'Liberar mesmo assim'))) return;
+    const btn = root.querySelector('[data-padd]'); btn.disabled = true;
+    try {
+      await addPerson({ name, email });
+      if (newSel.length) await setPersonClients(email, newSel);
+    } catch (e) { btn.disabled = false; return toast('Não salvou: ' + (e?.message || e), 6000); }
+    newSel = [];
+    toast(`Acesso liberado para ${name.split(' ')[0]}`);
   };
+  root.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { const id = b.dataset.pc; newSel = newSel.includes(id) ? newSel.filter(x => x !== id) : [...newSel, id]; b.classList.toggle('on', newSel.includes(id)); });
+  root.querySelectorAll('[data-pacc]').forEach(b => b.onclick = () => editAccess(b.dataset.pacc, b.dataset.pname));
   root.querySelectorAll('[data-pedit]').forEach(b => b.onclick = () => editPerson(b.dataset.pedit));
   root.querySelectorAll('[data-ptoggle]').forEach(b => b.onclick = async () => {
     const p = person(b.dataset.ptoggle);

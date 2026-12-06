@@ -135,6 +135,18 @@ create table if not exists public.gp_push_subscriptions (
   created_at timestamptz not null default now()
 );
 
+-- Quais clientes cada pessoa vê (pelo e-mail, para dar para vincular antes do primeiro acesso).
+-- Administradores (Karoline e Pedro) veem todos; os demais só os clientes vinculados aqui.
+create table if not exists public.gp_client_members (
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid not null references public.gp_clients on delete cascade,
+  email text not null check (email = lower(email)),
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  unique (client_id, email)
+);
+create index if not exists gp_client_members_email on public.gp_client_members (email);
+
 -- ---------- Funções de permissão ----------
 create or replace function public.gp_is_member() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -144,6 +156,20 @@ $$;
 create or replace function public.gp_is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from gp_profiles where id = auth.uid() and active and is_admin);
+$$;
+
+-- A pessoa u pode ver o cliente c?
+create or replace function public.gp_user_sees(u uuid, c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from gp_profiles p
+    where p.id = u and p.active
+      and (p.is_admin or exists (select 1 from gp_client_members m where m.client_id = c and m.email = lower(p.email)))
+  );
+$$;
+create or replace function public.gp_can_see(c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.gp_user_sees(auth.uid(), c);
 $$;
 
 -- ---------- Cadastro: só entra quem a Karoline liberou ----------
@@ -230,7 +256,7 @@ drop policy if exists p_profiles_upd on public.gp_profiles;
 create policy p_profiles_upd on public.gp_profiles for update using (id = auth.uid() or public.gp_is_admin());
 
 drop policy if exists p_clients_sel on public.gp_clients;
-create policy p_clients_sel on public.gp_clients for select using (public.gp_is_member());
+create policy p_clients_sel on public.gp_clients for select using (public.gp_can_see(id));
 drop policy if exists p_clients_ins on public.gp_clients;
 create policy p_clients_ins on public.gp_clients for insert with check (public.gp_is_admin());
 drop policy if exists p_clients_upd on public.gp_clients;
@@ -239,29 +265,29 @@ drop policy if exists p_clients_del on public.gp_clients;
 create policy p_clients_del on public.gp_clients for delete using (public.gp_is_admin());
 
 drop policy if exists p_items_sel on public.gp_items;
-create policy p_items_sel on public.gp_items for select using (public.gp_is_member());
+create policy p_items_sel on public.gp_items for select using (public.gp_can_see(client_id));
 drop policy if exists p_items_ins on public.gp_items;
-create policy p_items_ins on public.gp_items for insert with check (public.gp_is_member());
+create policy p_items_ins on public.gp_items for insert with check (public.gp_can_see(client_id));
 drop policy if exists p_items_upd on public.gp_items;
-create policy p_items_upd on public.gp_items for update using (public.gp_is_member());
+create policy p_items_upd on public.gp_items for update using (public.gp_can_see(client_id)) with check (public.gp_can_see(client_id));
 drop policy if exists p_items_del on public.gp_items;
 create policy p_items_del on public.gp_items for delete using (public.gp_is_admin());
 
 drop policy if exists p_comments_sel on public.gp_comments;
-create policy p_comments_sel on public.gp_comments for select using (public.gp_is_member());
+create policy p_comments_sel on public.gp_comments for select using (exists (select 1 from public.gp_items i where i.id = item_id and public.gp_can_see(i.client_id)));
 drop policy if exists p_comments_ins on public.gp_comments;
-create policy p_comments_ins on public.gp_comments for insert with check (public.gp_is_member() and author_id = auth.uid());
+create policy p_comments_ins on public.gp_comments for insert with check (author_id = auth.uid() and exists (select 1 from public.gp_items i where i.id = item_id and public.gp_can_see(i.client_id)));
 drop policy if exists p_comments_del on public.gp_comments;
 create policy p_comments_del on public.gp_comments for delete using (public.gp_is_admin());
 
 -- Log: todos leem, cada um só grava em seu nome, ninguém altera nem apaga
 drop policy if exists p_logs_sel on public.gp_logs;
-create policy p_logs_sel on public.gp_logs for select using (public.gp_is_member());
+create policy p_logs_sel on public.gp_logs for select using (public.gp_is_admin() or (client_id is not null and public.gp_can_see(client_id)));
 drop policy if exists p_logs_ins on public.gp_logs;
-create policy p_logs_ins on public.gp_logs for insert with check (public.gp_is_member() and user_id = auth.uid());
+create policy p_logs_ins on public.gp_logs for insert with check (public.gp_is_member() and user_id = auth.uid() and (client_id is null or public.gp_can_see(client_id)));
 
 drop policy if exists p_notif_sel on public.gp_notifications;
-create policy p_notif_sel on public.gp_notifications for select using (user_id = auth.uid());
+create policy p_notif_sel on public.gp_notifications for select using (user_id = auth.uid() and (client_id is null or public.gp_can_see(client_id)));
 drop policy if exists p_notif_ins on public.gp_notifications;
 create policy p_notif_ins on public.gp_notifications for insert with check (public.gp_is_member());
 drop policy if exists p_notif_upd on public.gp_notifications;
@@ -275,13 +301,35 @@ drop policy if exists p_settings_upd on public.gp_settings;
 create policy p_settings_upd on public.gp_settings for update using (public.gp_is_admin());
 
 drop policy if exists p_push on public.gp_push_subscriptions;
+alter table public.gp_client_members enable row level security;
+drop policy if exists p_members_sel on public.gp_client_members;
+create policy p_members_sel on public.gp_client_members for select using (public.gp_can_see(client_id));
+drop policy if exists p_members_ins on public.gp_client_members;
+create policy p_members_ins on public.gp_client_members for insert with check (public.gp_is_admin());
+drop policy if exists p_members_upd on public.gp_client_members;
+create policy p_members_upd on public.gp_client_members for update using (public.gp_is_admin()) with check (public.gp_is_admin());
+drop policy if exists p_members_del on public.gp_client_members;
+create policy p_members_del on public.gp_client_members for delete using (public.gp_is_admin());
+
 create policy p_push on public.gp_push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Aviso de um cliente nunca chega para quem não tem vínculo com ele (descartado em silêncio)
+create or replace function public.gp_guard_notifications() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.client_id is not null and not public.gp_user_sees(new.user_id, new.client_id) then
+    return null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists gp_guard_notifications on public.gp_notifications;
+create trigger gp_guard_notifications before insert on public.gp_notifications for each row execute function public.gp_guard_notifications();
 
 -- ---------- Tempo real ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['gp_profiles','gp_clients','gp_items','gp_comments','gp_logs','gp_notifications','gp_settings','gp_allowed_emails'] loop
+  foreach t in array array['gp_profiles','gp_clients','gp_items','gp_comments','gp_logs','gp_notifications','gp_settings','gp_allowed_emails','gp_client_members'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
@@ -318,6 +366,7 @@ declare u uuid; d date := (now() at time zone 'America/Sao_Paulo')::date;
 begin
   foreach u in array p_users loop
     if exists (select 1 from gp_profiles where id = u and active and coalesce(prefs->>p_kind, 'true') <> 'false')
+       and (p_client is null or public.gp_user_sees(u, p_client))
        and not exists (select 1 from gp_notifications where user_id = u and item_id = p_item and kind = p_kind and title = p_title
                        and (created_at at time zone 'America/Sao_Paulo')::date = d) then
       insert into gp_notifications (user_id, kind, title, body, item_id, client_id) values (u, p_kind, p_title, p_body, p_item, p_client);

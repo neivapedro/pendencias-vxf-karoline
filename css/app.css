@@ -99,7 +99,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .bottom-nav {
   position: fixed; left: 12px; right: 12px; bottom: calc(10px + var(--safe-b)); z-index: 30;
   height: var(--nav-h); border-radius: 26px; padding: 0 6px;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: color-mix(in srgb, var(--card) 62%, transparent);
   backdrop-filter: saturate(1.8) blur(22px); -webkit-backdrop-filter: saturate(1.8) blur(22px);
   border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
@@ -865,3 +865,13 @@ body.sheet-open #view { transform: scale(.97); filter: brightness(.92); }
 input[type="month"].input, input[type="date"].input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; min-height: 48px; }
 input[type="month"].input::-webkit-date-and-time-value, input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 .date-btn { margin: 0; color: var(--text); }
+
+/* Clientes de cada pessoa (Ajustes › Pessoas) */
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.acc-all { color: var(--accent); margin-top: 2px; }
+.acc-list { color: var(--muted); margin-top: 2px; }
+.acc-none { color: var(--warn, #E0A030); margin-top: 2px; }
+.list-row[data-prow] { flex-wrap: wrap; row-gap: 10px; }
+.list-row[data-prow] .grow { min-width: 0; flex: 1 1 0; }
+.list-row[data-prow] .grow .muted.small { overflow-wrap: anywhere; }
+.p-actions { flex-basis: 100%; display: flex; gap: 8px; justify-content: flex-end; }
