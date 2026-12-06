@@ -249,6 +249,22 @@ function handle(res) {
 }
 async function start(user) { handle(await loadRemote(user)); }
 
+/* ---------- Erros: nunca em silêncio ---------- */
+// Se qualquer ação falhar (internet, servidor), a pessoa vê o motivo em vez de um botão "sem função".
+const errMsg = (e) => {
+  const m = String(e?.message || e?.error_description || e || '');
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+  if (/row-level security|permission denied/i.test(m)) return 'Você não tem permissão para isso.';
+  return m || 'Algo deu errado. Tente de novo.';
+};
+window.addEventListener('unhandledrejection', (e) => {
+  console.error(e.reason);
+  if (!state.ready) return;
+  toast('Não foi possível concluir: ' + errMsg(e.reason), { type: 'err', ms: 7000 });
+  // botões que ficaram travados em "Salvando…" voltam a funcionar
+  document.querySelectorAll('button[disabled][data-start], .sheet button[disabled][data-save], .sheet button[disabled][data-s]').forEach(b => { b.disabled = false; });
+});
+
 /* ---------- Início ---------- */
 (async () => {
   if ('serviceWorker' in navigator) {

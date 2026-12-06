@@ -99,7 +99,8 @@ export function buildMonthItems({ client, ym, template, userId, carryFrom = [], 
   for (const sec of template) {
     if (hidden.has(sec.n)) continue;
     let pos = 0;
-    const base = { client_id: client.id, ym, section: sec.n, created_by: userId, created_at: now, updated_by: userId, updated_at: now };
+    // todos os campos preenchidos: o mês é gravado de uma vez junto com as pendências que vêm do mês anterior
+    const base = { client_id: client.id, ym, section: sec.n, created_by: userId, created_at: now, updated_by: userId, updated_at: now, no_due: false, due_date: null, assignee_id: null, notes: null, link: null, record_date: null, post_date: null, period_start: null, period_end: null, input_type: null, value: null, carried_from: null, carried_to: null, completed_at: null, status_since: null, deleted_at: null, deleted_by: null };
     if (sec.type === 'periodos') {
       for (const p of storyPeriods(ym)) {
         items.push({ ...base, id: idOf(sec.n, 'periodo', p.start), kind: 'periodo', title: `${p.start.slice(8, 10)}/${p.start.slice(5, 7)} a ${p.end.slice(8, 10)}/${p.end.slice(5, 7)}`, status: 'nao', period_start: p.start, period_end: p.end, position: pos++ });

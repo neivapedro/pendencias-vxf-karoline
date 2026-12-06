@@ -885,3 +885,11 @@ input[type="month"].input::-webkit-date-and-time-value, input[type="date"].input
   box-shadow: 0 16px 40px rgba(0, 0, 0, .28); border-color: var(--accent);
 }
 [data-secs].reordering .card.sec.dragging .sec-head { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+
+/* Gestos com o mouse (computador) */
+body.gesturing, body.gesturing * { -webkit-user-select: none !important; user-select: none !important; }
+@media (pointer: fine) {
+  [data-secs][data-can-reorder="1"] .sec-head { cursor: grab; }
+  .item[data-open-item] { -webkit-user-drag: none; }
+}
+[data-secs].reordering, [data-secs].reordering .sec-head { cursor: grabbing; }

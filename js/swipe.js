@@ -1,4 +1,5 @@
-// Gestos nas linhas de item (toque): deslizar para a direita conclui, para a esquerda abre o status.
+// Gestos (toque e mouse): item para a direita conclui, para a esquerda abre o status;
+// título do tópico para a esquerda exclui; segurar o título e arrastar muda a posição.
 import { item, updateItem, isAdmin } from './store.js';
 import { STATUS, isInfo } from './model.js';
 import { toast, haptic } from './ui.js';
@@ -15,56 +16,60 @@ function reset(el) {
 }
 
 export function initSwipe() {
-  document.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
-    if (e.target.closest('input,select,textarea,a') || document.querySelector('.sheet-backdrop')) return;
-    const t = e.touches[0];
-    const head = e.target.closest('[data-sec-swipe]');
+  // Mesmos gestos no toque (celular) e no mouse (computador): pressionar, segurar e arrastar.
+  const begin = (target, x, y, mouse) => {
+    if (target.closest('input,select,textarea,a') || document.querySelector('.sheet-backdrop')) return;
+    const head = target.closest('[data-sec-swipe]');
     if (head) {
-      g = { el: head, sec: true, x0: t.clientX, y0: t.clientY, dx: 0, mode: null };
-      // Segurar o dedo ~0,45 s sobre o título: pega o tópico para mudar de posição
+      g = { el: head, sec: true, x0: x, y0: y, dx: 0, mode: null, mouse };
+      // Segurar ~0,45 s sobre o título: pega o tópico para mudar de posição
       const me = g;
-      me.hold = setTimeout(() => {
-        if (g !== me || me.mode) return;
-        const list = head.closest('[data-secs]');
-        if (!isAdmin()) { g = null; haptic(20); toast('Só administradores mudam a posição dos tópicos.', { type: 'err', ms: 3500 }); return; }
-        if (!list || list.dataset.canReorder !== '1') { g = null; haptic(20); toast('Toque em "Tudo" para reorganizar os tópicos.', { ms: 3500 }); return; }
-        startDrag(me, list);
-      }, 450);
+      me.hold = setTimeout(() => { if (g === me && !me.mode) tryDrag(me); }, 450);
       return;
     }
-    const el = e.target.closest('.item[data-open-item]');
+    const el = target.closest('.item[data-open-item]');
     if (!el) return;
     const it = item(el.dataset.openItem);
     if (!it || isInfo(it) || !it.status || it.carried_to) return;
-    g = { el, it, x0: t.clientX, y0: t.clientY, dx: 0, mode: null };
-  }, { passive: true });
-
-  document.addEventListener('touchmove', (e) => {
-    if (!g) return;
-    if (g.drag) { e.preventDefault(); g.y = e.touches[0].clientY; moveDrag(); return; }
-    const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+    g = { el, it, x0: x, y0: y, dx: 0, mode: null, mouse };
+  };
+  const tryDrag = (me) => {
+    const list = me.el.closest('[data-secs]');
+    if (!isAdmin()) { g = null; haptic(20); toast('Só administradores mudam a posição dos tópicos.', { type: 'err', ms: 3500 }); return false; }
+    if (!list || list.dataset.canReorder !== '1') { g = null; haptic(20); toast('Toque em "Tudo" para reorganizar os tópicos.', { ms: 3500 }); return false; }
+    startDrag(me, list);
+    return true;
+  };
+  // devolve true quando o gesto "tomou conta" (a página não deve rolar nem selecionar texto)
+  const move = (x, y) => {
+    if (!g) return false;
+    if (g.drag) { g.y = y; moveDrag(); return true; }
+    const dx = x - g.x0, dy = y - g.y0;
     if (!g.mode) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return false;
       clearTimeout(g.hold);
       g.mode = Math.abs(dx) > Math.abs(dy) * (g.sec ? 1.1 : 1.4) ? 'x' : 'y';
-      if (g.mode === 'y') { g = null; return; }
+      if (g.mode === 'y') {
+        // no mouse, arrastar o título na vertical já pega o tópico (no toque, isso é rolar a tela)
+        if (g.mouse && g.sec && isAdmin() && g.el.closest('[data-secs]')?.dataset.canReorder === '1') { const me = g; me.mode = null; startDrag(me, me.el.closest('[data-secs]')); me.y = y; moveDrag(); return true; }
+        g = null; return false;
+      }
       g.el.classList.add('sw-on');
     }
-    e.preventDefault();
-    let x = dx;
-    if (g.sec) x = Math.max(Math.min(x, 16), -140); // tópico: só para a esquerda (excluir)
-    else if (x > 0 && g.it.status === 'ok') x = Math.min(x, 24); // já concluído: só um "toque" de resistência
-    x = Math.sign(x) * Math.min(Math.abs(x), 140);
-    g.dx = x;
-    g.el.style.setProperty('--sx', x + 'px');
-    g.el.classList.toggle('sw-r', x > 0); g.el.classList.toggle('sw-l', x < 0);
-    const arm = Math.abs(x) >= LIMIT;
+    let v = dx;
+    if (g.sec) v = Math.max(Math.min(v, 16), -140); // tópico: só para a esquerda (excluir)
+    else if (v > 0 && g.it.status === 'ok') v = Math.min(v, 24); // já concluído: só um "toque" de resistência
+    v = Math.sign(v) * Math.min(Math.abs(v), 140);
+    g.dx = v;
+    g.el.style.setProperty('--sx', v + 'px');
+    g.el.classList.toggle('sw-r', v > 0); g.el.classList.toggle('sw-l', v < 0);
+    const arm = Math.abs(v) >= LIMIT;
     if (arm && !g.el.classList.contains('sw-arm')) navigator.vibrate?.(10);
     g.el.classList.toggle('sw-arm', arm);
-  }, { passive: false });
-
+    return true;
+  };
   const end = async () => {
+    document.body.classList.remove('gesturing');
     if (!g) return;
     clearTimeout(g.hold);
     if (g.drag) { endDrag(); return; }
@@ -78,8 +83,38 @@ export function initSwipe() {
       haptic(18); toast(`Concluído: ${it.title}`, { status: 'ok' });
     } else if (dx <= -LIMIT) quickStatus(it.id);
   };
-  document.addEventListener('touchend', end);
-  document.addEventListener('touchcancel', end);
+
+  // ---- Toque
+  let lastTouch = 0;
+  document.addEventListener('touchstart', (e) => {
+    lastTouch = Date.now();
+    if (e.touches.length !== 1) return;
+    begin(e.target, e.touches[0].clientX, e.touches[0].clientY, false);
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (g && !g.mouse && move(e.touches[0].clientX, e.touches[0].clientY)) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', () => { lastTouch = Date.now(); if (g && !g.mouse) end(); });
+  document.addEventListener('touchcancel', () => { if (g && !g.mouse) end(); });
+
+  // ---- Mouse (computador): botão esquerdo pressionado
+  document.addEventListener('mousedown', (e) => {
+    // no celular o navegador também simula o mouse depois do toque: ignora
+    if (e.button !== 0 || g || e.sourceCapabilities?.firesTouchEvents || Date.now() - lastTouch < 1000) return;
+    begin(e.target, e.clientX, e.clientY, true);
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!g || !g.mouse) return;
+    if (!(e.buttons & 1)) { end(); return; } // soltou fora da janela
+    if (move(e.clientX, e.clientY)) {
+      e.preventDefault();
+      if (!document.body.classList.contains('gesturing')) { document.body.classList.add('gesturing'); window.getSelection()?.removeAllRanges(); }
+    }
+  });
+  window.addEventListener('mouseup', (e) => { if (g && g.mouse && e.button === 0) end(); });
+  // rolar com a rodinha enquanto arrasta um tópico
+  window.addEventListener('scroll', () => { if (g?.drag) moveDrag(); }, { passive: true });
+
   document.addEventListener('click', (e) => { if (suppressAll) { e.stopPropagation(); e.preventDefault(); return; } if (suppress && e.target.closest('.item,[data-sec-swipe]')) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
@@ -91,13 +126,15 @@ function startDrag(me, list) {
   list.classList.add('reordering');
   // mantém o título pego embaixo do dedo depois de recolher os outros
   window.scrollBy(0, me.el.getBoundingClientRect().top - before);
+  // se a página ficou curta e não deu para rolar até lá, compensa: o tópico continua exatamente sob o dedo/cursor
+  const off = before - me.el.getBoundingClientRect().top;
   const cards = [...list.querySelectorAll(':scope > .card.sec')];
   const sy = window.scrollY;
   const pos = cards.map(c => { const r = c.getBoundingClientRect(); return { top: r.top + sy, h: r.height }; });
   const i0 = cards.indexOf(card);
   const step = cards.length > 1 ? Math.abs(pos[1].top - pos[0].top) : pos[i0].h;
   const nums = cards.map(c => c.querySelector('.sec-num'));
-  Object.assign(me, { drag: true, list, card, cards, pos, i0, step, t: i0, y: me.y0, sy0: sy, nums, nums0: nums.map(x => x.textContent) });
+  Object.assign(me, { drag: true, list, card, cards, pos, i0, step, t: i0, y: me.y ?? me.y0, sy0: sy, off, nums, nums0: nums.map(x => x.textContent) });
   card.classList.add('dragging');
   haptic(25);
   const loop = () => {
@@ -112,7 +149,7 @@ function startDrag(me, list) {
 }
 function moveDrag() {
   const d = g; if (!d?.drag) return;
-  const dy = (d.y + window.scrollY) - (d.y0 + d.sy0);
+  const dy = (d.y + window.scrollY) - (d.y0 + d.sy0) + d.off;
   d.card.style.transform = `translateY(${dy}px) scale(1.02)`;
   const mid = d.pos[d.i0].top + d.pos[d.i0].h / 2 + dy;
   const others = d.cards.map((c, k) => k).filter(k => k !== d.i0);

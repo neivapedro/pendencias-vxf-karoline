@@ -61,7 +61,8 @@ const remote = {
   },
   async insert(table, rows) {
     for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await sb.from(P(table)).insert(rows.slice(i, i + 500));
+      // defaultToNull: false → campo que falta em alguma linha usa o valor padrão do banco (e não "vazio")
+      const { error } = await sb.from(P(table)).insert(rows.slice(i, i + 500), { defaultToNull: false });
       if (error) throw error;
     }
   },
@@ -100,7 +101,11 @@ const remote = {
         emit();
       });
     }
-    ch      .subscribe();
+    // Se a conexão de tempo real cair e voltar, busca tudo de novo (nada do que aconteceu no meio se perde)
+    let joined = false;
+    ch.subscribe((status) => {
+      if (status === 'SUBSCRIBED') { if (joined) reloadAll(); joined = true; }
+    });
   },
 };
 
@@ -170,6 +175,14 @@ async function reloadAll() {
   })().finally(() => { reloading = null; });
   return reloading;
 }
+
+// Voltou para o app (aba visível de novo, computador acordou, internet voltou): busca o que mudou enquanto estava fora
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (state.ready && !DEMO && hiddenAt && Date.now() - hiddenAt > 20000) reloadAll();
+});
+window.addEventListener('online', () => { if (state.ready && !DEMO) reloadAll(); });
 
 /* ---------------- Quem vê o quê ----------------
    Administradores (Karoline e Pedro) veem tudo. As demais pessoas só veem os clientes
@@ -277,7 +290,8 @@ async function writeLogs(entries) {
   const rows = entries.map(e => ({ id: uid(), at: nowISO(), user_id: state.me.id, ...e }));
   state.logs.push(...rows);
   emit();
-  await backend().insert('logs', rows);
+  // o Log é secundário: se falhar, a ação principal (já salva) não é desfeita nem acusa erro
+  try { await backend().insert('logs', rows); } catch (e) { console.warn('Log não gravado', e); }
 }
 
 const ctx = (it) => ({ client_id: it.client_id, item_id: it.id, ym: it.ym, section: it.section, item_title: it.title });
@@ -291,7 +305,7 @@ export async function notify(userIds, n) {
   if (!rows.length) return;
   state.notifications.push(...rows);
   emit();
-  await backend().insert('notifications', rows);
+  try { await backend().insert('notifications', rows); } catch (e) { console.warn('Aviso não gravado', e); }
 }
 const admins = () => state.profiles.filter(p => p.is_admin && p.active !== false).map(p => p.id);
 
@@ -314,7 +328,8 @@ export async function addItem(data) {
   if (it.status === 'ok') it.completed_at = now;
   state.items.push(it);
   emit();
-  await backend().insert('items', [it]);
+  // se o servidor recusar, o item sai da tela e o erro sobe (nada "fantasma")
+  try { await backend().insert('items', [it]); } catch (e) { state.items = state.items.filter(x => x !== it); emit(); throw e; }
   await writeLogs([{ ...ctx(it), action: 'criou', field: null, old_value: null, new_value: it.status ? fmtField('status', it.status) : null }]);
   if (it.assignee_id) await notifyAssigned(it);
   return it;
@@ -343,7 +358,8 @@ export async function updateItem(id, patch) {
   if (pctBefore !== null && pctBefore < 100 && monthStats(monthItems(it.client_id, it.ym)).pct === 100) {
     window.dispatchEvent(new CustomEvent('month-complete', { detail: { client: client(it.client_id)?.name, ym: it.ym } }));
   }
-  await backend().update('items', [id], full);
+  try { await backend().update('items', [id], full); }
+  catch (e) { for (const k of Object.keys(full)) it[k] = before[k]; emit(); throw e; }
   await writeLogs(changes.map(([f, o, n]) => ({ ...ctx(it), action: 'alterou', field: FIELD_LABEL[f] || f, old_value: fmtField(f, o), new_value: fmtField(f, n) })));
   await itemRules(before, it);
 }
@@ -375,7 +391,7 @@ export async function deleteItem(id) {
   const it = item(id); if (!it) return;
   const patch = { deleted_at: nowISO(), deleted_by: state.me.id };
   Object.assign(it, patch); emit();
-  await backend().update('items', [id], patch);
+  try { await backend().update('items', [id], patch); } catch (e) { Object.assign(it, { deleted_at: null, deleted_by: null }); emit(); throw e; }
   await writeLogs([{ ...ctx(it), action: 'excluiu', field: null, old_value: null, new_value: 'enviado para a lixeira' }]);
 }
 export async function restoreItem(id) {
@@ -408,7 +424,7 @@ export async function addComment(itemId, body) {
   const it = item(itemId); if (!it || !body.trim()) return;
   const cm = { id: uid(), item_id: itemId, client_id: it.client_id, author_id: state.me.id, body: body.trim(), created_at: nowISO() };
   state.comments.push(cm); emit();
-  await backend().insert('comments', [cm]);
+  try { await backend().insert('comments', [cm]); } catch (e) { state.comments = state.comments.filter(x => x !== cm); emit(); throw e; }
   await writeLogs([{ ...ctx(it), action: 'comentou', field: null, old_value: null, new_value: cm.body.length > 120 ? cm.body.slice(0, 120) + '…' : cm.body }]);
   // Menções: @Nome ou @Iniciais
   const mentioned = state.profiles.filter(p => {

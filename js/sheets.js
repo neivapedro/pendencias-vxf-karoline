@@ -84,7 +84,7 @@ export function openItem(id) {
 
       <div class="section-title">Comentários <span class="count">${comments.length}</span></div>
       ${comments.map(cm => `<div class="comment">${avatar(cm.author_id, { size: 'lg', text: 'comentou', at: cm.created_at })}<div class="bubble"><div class="who"><b>${esc(person(cm.author_id)?.name || '—')}</b> · ${fmtDateTime(cm.created_at)}</div>${hl(cm.body)}</div></div>`).join('') || '<div class="muted small">Nenhum comentário ainda.</div>'}
-      <div class="chips" style="margin-top:8px">${state.profiles.filter(p => p.active !== false && p.id !== state.me.id).map(p => `<button class="chip" data-mention="${esc(p.name.split(' ')[0])}">@${esc(p.name.split(' ')[0])}</button>`).join('')}</div>
+      <div class="chips" style="margin-top:8px">${state.profiles.filter(p => p.active !== false && p.id !== state.me.id && canSee(it.client_id, p)).map(p => `<button class="chip" data-mention="${esc(p.name.split(' ')[0])}">@${esc(p.name.split(' ')[0])}</button>`).join('')}</div>
       <div class="comment-box"><textarea class="input" data-comment placeholder="Escreva um comentário… use @ para avisar alguém"></textarea><button class="btn primary" data-send aria-label="Enviar">${ICON.send}</button></div>
 
       <div class="section-title">Histórico deste item <span class="count">${logs.length}</span></div>
@@ -122,9 +122,12 @@ function mountItem(el, sheet, id) {
   const box = el.querySelector('[data-comment]');
   el.querySelectorAll('[data-mention]').forEach(b => b.onclick = () => { box.value = (box.value ? box.value.trimEnd() + ' ' : '') + '@' + b.dataset.mention + ' '; box.focus(); });
   el.querySelector('[data-send]').onclick = async () => {
-    const v = box.value.trim(); if (!v) return;
+    const v = box.value.trim();
+    if (!v) { box.focus(); toast('Escreva o comentário antes de enviar.', { type: 'info' }); return; }
     box.value = ''; box.blur();
-    await addComment(id, v); sheet.refresh();
+    // se não salvar, o texto volta para a caixa (nada se perde)
+    try { await addComment(id, v); } catch (e) { box.value = v; toast('Comentário não enviado: ' + (e?.message || e), { type: 'err', ms: 6000 }); return; }
+    sheet.refresh();
   };
   el.querySelector('[data-del]')?.addEventListener('click', async () => {
     const ok = await confirmSheet('Excluir item?', 'Ele vai para a lixeira e pode ser restaurado em até 30 dias.', 'Excluir', true);
@@ -175,7 +178,10 @@ export function quickAdd({ clientId, ym, section } = {}) {
         if (!f.title.trim()) { err.textContent = 'Escreva o que precisa ser feito.'; err.classList.remove('hidden'); return; }
         if (!f.due_date && !f.no_due) { err.textContent = 'Defina um prazo ou marque "Sem prazo".'; err.classList.remove('hidden'); return; }
         if (!f.ym) f.ym = currentYM();
-        if (!monthItems(f.client_id, f.ym).length) await createMonth(f.client_id, f.ym);
+        const btn = el.querySelector('[data-save]'); btn.disabled = true; btn.textContent = 'Salvando…';
+        try {
+          if (!monthItems(f.client_id, f.ym).length) await createMonth(f.client_id, f.ym);
+        } catch (e) { btn.disabled = false; btn.textContent = 'Adicionar'; err.textContent = 'Não foi possível iniciar o mês: ' + (e?.message || e); err.classList.remove('hidden'); return; }
         const kind = sectionDef(f.section)?.type === 'lista' ? 'conteudo' : 'etapa';
         await addItem({ client_id: f.client_id, ym: f.ym, section: f.section, kind, title: f.title.trim(), status: f.status, assignee_id: f.assignee_id, due_date: f.due_date || null, no_due: !!f.no_due, record_date: f.record_date || null, post_date: f.post_date || null });
         closeSheet(); toast('Pendência adicionada');

@@ -58,20 +58,24 @@ function showText(clientIds, ym, version) {
   const text = whatsappText({ clientIds, ym, version });
   openSheet(() => `<div class="sheet-head"><h2 class="grow">Texto para WhatsApp</h2><button class="icon-btn" data-close>${ICON.close}</button></div>
     <textarea class="input" style="min-height:46vh;font-size:13px;font-family:ui-monospace,Menlo,monospace" data-t>${esc(text)}</textarea>
-    <div class="grid2" style="margin-top:12px"><button class="btn block" data-copy>${ICON.copy} Copiar</button><button class="btn primary block" data-share>${ICON.share} Compartilhar</button></div>`, {
+    <div class="grid2" style="margin-top:12px"><button class="btn block" data-copy>${ICON.copy} Copiar</button><button class="btn primary block" data-share>${ICON.share} ${isDesktop() ? 'Abrir no WhatsApp' : 'Compartilhar'}</button></div>`, {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;
       const t = () => el.querySelector('[data-t]').value;
       el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(t()); toast('Texto copiado'); } catch { el.querySelector('[data-t]').select(); document.execCommand('copy'); toast('Texto copiado'); } };
       el.querySelector('[data-share]').onclick = async () => {
-        if (navigator.share) { try { await navigator.share({ text: t() }); } catch {} }
-        else window.open('https://wa.me/?text=' + encodeURIComponent(t()), '_blank');
+        // celular: menu de compartilhar do aparelho; computador: abre o WhatsApp Web com o texto pronto
+        if (navigator.share && !isDesktop()) { try { await navigator.share({ text: t() }); } catch {} }
+        else { window.open('https://wa.me/?text=' + encodeURIComponent(t()), '_blank', 'noopener'); toast('Abrindo o WhatsApp…'); }
       };
     },
   });
 }
 
 // Atalho usado na tela do cliente
+// Computador = mouse/trackpad (sem tela de toque como principal)
+const isDesktop = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+
 export function openReport({ clientId, ym, mode }) {
   if (!isAdmin()) return; // relatórios: só administradores
   if (mode === 'pdf') loadJsPDF().catch(() => {});

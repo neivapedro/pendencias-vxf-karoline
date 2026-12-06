@@ -99,7 +99,7 @@ export function renderCliente(id, ym) {
   }).join('');
 
   const addTopic = isAdmin() && vs.filter === 'all' ? `<button class="btn block add-topic" data-add-topic>${ICON.plus} Adicionar tópico</button>
-    <p class="faint small" style="text-align:center;margin:8px 0 0">Para mudar a posição de um tópico, segure o dedo sobre o título e arraste. Para excluir, deslize o título para a esquerda.</p>` : '';
+    <p class="faint small" style="text-align:center;margin:8px 0 0">Para mudar a posição de um tópico, segure o dedo (ou o botão do mouse) sobre o título e arraste. Para excluir, arraste o título para a esquerda.</p>` : '';
   return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections ? `<div data-secs data-can-reorder="${isAdmin() && vs.filter === 'all' ? 1 : 0}">${sections}</div>` : ''}${sections ? '' : empty('filter', 'Nada com este filtro', 'Toque em "Tudo" para ver todos os tópicos.')}${addTopic}</div>`;
 }
 
@@ -109,7 +109,11 @@ export function mountCliente(root, id, ym) {
   if (vs.tab === 'painel') mountPainel(root);
   if (vs.tab === 'quadro') mountQuadro(root);
   root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = `#/cliente/${id}/${b.dataset.go}`; });
-  root.querySelector('[data-start]')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await createMonth(id, ym); toast(`${ymLabel(ym)} iniciado`); });
+  root.querySelector('[data-start]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; const label = btn.textContent; btn.textContent = 'Iniciando…';
+    try { await createMonth(id, ym); toast(`${ymLabel(ym)} iniciado`); }
+    catch (err) { console.warn(err); btn.disabled = false; btn.textContent = label; toast('Não foi possível iniciar o mês: ' + (err?.message || err), { type: 'err', ms: 7000 }); }
+  });
   root.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => {
     const sec = b.closest('.sec'); const closed = !sec.classList.contains('closed');
     sec.classList.toggle('closed', closed); vs.collapsed[b.dataset.toggle] = closed;
