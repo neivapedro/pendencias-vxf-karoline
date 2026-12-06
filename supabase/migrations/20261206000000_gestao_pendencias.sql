@@ -369,5 +369,14 @@ select cron.schedule('gp-lixeira-30-dias', '0 6 * * *', $$delete from public.gp_
 -- supabase/primeiro_acesso.sql (rodado uma vez, à mão).
 -- =====================================================================
 
+-- Meses com inicial maiúscula nos títulos já criados (ex.: "Captação de dezembro" → "Captação de Dezembro")
+do $$
+declare m text;
+begin
+  foreach m in array array['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'] loop
+    update public.gp_items set title = regexp_replace(title, '\m' || m || '\M', initcap(m), 'g') where title ~ ('\m' || m || '\M');
+  end loop;
+end $$;
+
 -- Faz a API do Supabase reler a estrutura das tabelas (evita "coluna não encontrada" depois de mudanças)
 notify pgrst, 'reload schema';

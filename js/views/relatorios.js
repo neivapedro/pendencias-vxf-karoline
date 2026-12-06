@@ -4,6 +4,7 @@ import { monthStats } from '../model.js';
 import { ICON, openSheet, closeSheet, toast, clientBadge } from '../ui.js';
 import { generatePDF, shareFile, loadJsPDF } from '../report-pdf.js';
 import { whatsappText } from '../report-text.js';
+import { monthBtn } from '../sheets.js';
 
 const vs = { scope: 'all', ym: null, version: 'full' };
 
@@ -17,7 +18,7 @@ export function renderRelatorios() {
     <div class="page-head"><div><h1>Relatórios</h1></div></div>
     <div class="card pad">
       <label class="field"><span>Clientes</span><select class="input" data-r="scope"><option value="all">Todos os clientes</option>${activeClients().map(c => `<option value="${c.id}" ${vs.scope === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      <label class="field"><span>Mês</span><input type="month" class="input" data-r="ym" value="${vs.ym}"></label>
+      <div class="field"><span>Mês</span>${monthBtn('data-r="ym"', vs.ym)}</div>
       <div class="field"><span>Versão</span><div class="grid2">
         <button class="status-opt ${vs.version === 'full' ? 'on' : ''}" style="--sc:var(--accent)" data-v="full"><div><b>Completa</b><div class="muted small">Tudo: responsáveis, prazos, observações e atrasos</div></div></button>
         <button class="status-opt ${vs.version === 'client' ? 'on' : ''}" style="--sc:var(--accent)" data-v="client"><div><b>Para o cliente</b><div class="muted small">Visual limpo: entregue, em andamento e o que depende dele</div></div></button>
@@ -35,7 +36,7 @@ export function renderRelatorios() {
 export function mountRelatorios(root) {
   loadJsPDF().catch(() => {});
   const rr = () => window.dispatchEvent(new Event('rerender'));
-  root.querySelectorAll('[data-r]').forEach(s => s.onchange = () => { vs[s.dataset.r] = s.value || currentYM(); rr(); });
+  root.querySelectorAll('[data-r]').forEach(s => s.onchange = () => { vs[s.dataset.r] = s.value || currentYM(); s.blur(); rr(); });
   root.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vs.version = b.dataset.v; rr(); });
   root.querySelector('[data-pdf]').onclick = (e) => runPDF(ids(vs.scope), vs.ym, vs.version, e.currentTarget);
   root.querySelector('[data-txt]').onclick = () => showText(ids(vs.scope), vs.ym, vs.version);

@@ -142,8 +142,8 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const inp = e.target.closest?.('.date-btn input'); if (!inp) return;
   const box = inp.closest('.date-btn'), t = box.querySelector('.db-t');
-  t.textContent = inp.value ? fmtNice(inp.value) : t.dataset.ph;
-  box.classList.toggle('empty', !inp.value);
+  t.textContent = !inp.value ? (t.dataset.ph || 'Escolher') : inp.type === 'month' ? ymLabel(inp.value) : fmtNice(inp.value);
+  box.classList.toggle('is-empty', !inp.value);
 });
 
 /* ---------- Cliques globais ---------- */

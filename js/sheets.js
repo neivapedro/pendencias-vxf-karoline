@@ -12,7 +12,9 @@ const statusOptions = (cur, list = false) => `<div class="${list ? 'status-list'
 
 // Botão de data com texto legível ("Qui, 10 dez"); toca e abre o calendário do aparelho
 export const dateBtn = (attr, value, { disabled = false, placeholder = 'Escolher data' } = {}) =>
-  `<span class="date-btn ${disabled ? 'off' : ''} ${value ? '' : 'empty'}">${ICON.calendar}<span class="db-t" data-ph="${placeholder}">${value ? fmtNice(value) : disabled ? 'Sem prazo' : placeholder}</span><input type="date" class="input" ${attr} value="${value || ''}" ${disabled ? 'disabled' : ''}></span>`;
+  `<label class="date-btn ${disabled ? 'off' : ''} ${value ? '' : 'is-empty'}">${ICON.calendar}<span class="db-t" data-ph="${placeholder}">${value ? fmtNice(value) : disabled ? 'Sem prazo' : placeholder}</span><input type="date" class="input" ${attr} value="${value || ''}" ${disabled ? 'disabled' : ''}></label>`;
+// Botão de mês: mostra "Dezembro/2026" e abre o seletor de mês do aparelho
+export const monthBtn = (attr, value) => `<label class="date-btn">${ICON.calendar}<span class="db-t">${value ? ymLabel(value) : 'Escolher mês'}</span><input type="month" class="input" ${attr} value="${value || ''}"></label>`;
 // Chave "Sem prazo"
 const noDueSwitch = (attr, on) => `<label class="switch-row"><span>Sem prazo</span><span class="switch"><input type="checkbox" ${attr} ${on ? 'checked' : ''}><span></span></span></label>`;
 
@@ -142,7 +144,7 @@ export function quickAdd({ clientId, ym, section } = {}) {
     return `<div class="sheet-head"><h2 class="grow">Nova pendência</h2><button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button></div>
       <div class="grid2">
         <label class="field"><span>Cliente</span><select class="input" data-q="client_id">${clients.map(x => `<option value="${x.id}" ${x.id === f.client_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-        <label class="field"><span>Mês</span><input type="month" class="input" data-q="ym" value="${f.ym}"></label>
+        <div class="field"><span>Mês</span>${monthBtn('data-q="ym"', f.ym)}</div>
       </div>
       <label class="field"><span>Seção</span><select class="input" data-q="section">${secs.map(s => `<option value="${s.n}" ${s.n === f.section ? 'selected' : ''}>${s.num} · ${esc(sectionTitle(s, f.ym))}</option>`).join('')}</select></label>
       <label class="field"><span>O que precisa ser feito?</span><input class="input" data-q="title" placeholder="Ex.: Reels aromaterapia" value="${esc(f.title)}" autocomplete="off"></label>

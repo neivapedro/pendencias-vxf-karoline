@@ -19,9 +19,10 @@ export const addDays = (s, n) => { const d = parseDate(s); d.setDate(d.getDate()
 export const diffDays = (a, b) => Math.round((parseDate(a) - parseDate(b)) / 86400000); // a - b
 export const isoToDate = (iso) => iso ? toDateStr(new Date(iso)) : null;
 
-export const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-export const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-export const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+// Meses e dias da semana sempre com inicial maiúscula (pedido da equipe)
+export const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+export const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+export const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 export const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
 
