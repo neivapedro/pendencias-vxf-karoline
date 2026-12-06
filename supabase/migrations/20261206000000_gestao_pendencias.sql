@@ -365,3 +365,6 @@ select cron.schedule('gp-lixeira-30-dias', '0 6 * * *', $$delete from public.gp_
 -- PRIMEIRO ACESSO: o e-mail da Karoline é liberado como administradora em
 -- supabase/primeiro_acesso.sql (rodado uma vez, à mão).
 -- =====================================================================
+
+-- Faz a API do Supabase reler a estrutura das tabelas (evita "coluna não encontrada" depois de mudanças)
+notify pgrst, 'reload schema';
