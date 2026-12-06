@@ -1,7 +1,7 @@
 import { esc, currentYM, ymLabel, ymAdd, ymName } from '../util.js';
 import { isOpen, dueState, clientHealth, monthStats, sectionTitle, sectionNum, STATUS, isInfo, isPendencia } from '../model.js';
-import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient } from '../store.js';
-import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge } from '../ui.js';
+import { state, client, template, monthItems, createMonth, waitingDays, isAdmin, updateClient, clientSections, secNum, sectionDef, addClientSection, removeClientSection, restoreClientSection } from '../store.js';
+import { ICON, itemRow, healthBadge, stackBar, legend, empty, toast, openSheet, closeSheet, clientBadge, confirmSheet } from '../ui.js';
 import { quickAdd } from '../sheets.js';
 import { openReport } from './relatorios.js';
 import { openImport } from '../importer.js';
@@ -60,7 +60,7 @@ export function renderCliente(id, ym) {
     <button class="btn sm" data-pdf>${ICON.pdf} PDF</button>
     <button class="btn sm" data-txt>${ICON.whats} Texto WhatsApp</button>
     <button class="btn sm" data-imp>${ICON.import} Importar</button>
-    ${isAdmin() ? `<button class="btn sm" data-hide>${ICON.eye} Seções</button>` : ''}
+    ${isAdmin() ? `<button class="btn sm" data-hide>${ICON.eye} Tópicos</button>` : ''}
   </div>
   <div class="chips" style="margin-top:10px">
     ${[['all', 'Tudo'], ['pend', 'Só pendências'], ['late', 'Atrasadas'], ['cli', '🔵 Com o cliente'], ['mine', 'Comigo']].map(([k, l]) => `<button class="chip ${vs.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}
@@ -76,8 +76,7 @@ export function renderCliente(id, ym) {
     return true;
   };
 
-  const hidden = new Set(c.hidden_sections || []);
-  const sections = template().filter(s => !hidden.has(s.n)).map(sec => {
+  const sections = clientSections(c).map(sec => {
     const own = items.filter(i => i.section === sec.n).sort((a, b) => (a.position || 0) - (b.position || 0));
     const auto = sec.type === 'cliente' ? items.filter(i => i.section !== 13 && isOpen(i) && i.status === 'cli') : [];
     const vis = own.filter(pass), visAuto = auto.filter(pass);
@@ -87,17 +86,19 @@ export function renderCliente(id, ym) {
     const closed = vs.collapsed[key] ?? (vs.filter === 'all' && allDone);
     const dots = own.filter(i => !isInfo(i) && i.status && !i.carried_to).slice(0, 12).map(i => `<i style="background:${STATUS[i.status].color}"></i>`).join('');
     return `<div class="card sec ${closed ? 'closed' : ''}">
-      <button class="sec-head" data-toggle="${key}"><span class="sec-num">${sectionNum(sec.n)}</span><span class="sec-name">${esc(sectionTitle(sec, ym))}</span><span class="sec-dots">${dots}</span><span class="sec-chev">${ICON.chevD.replace('<svg', '<svg width="18" height="18"')}</span></button>
+      <button class="sec-head" data-toggle="${key}" ${isAdmin() ? `data-sec-swipe="${sec.n}"` : ''}><span class="sec-num">${sec.num}</span><span class="sec-name">${esc(sectionTitle(sec, ym))}</span><span class="sec-dots">${dots}</span><span class="sec-chev">${ICON.chevD.replace('<svg', '<svg width="18" height="18"')}</span></button>
       <div class="sec-body">
         ${vis.map(i => itemRow(i)).join('')}
         ${!vis.length && !visAuto.length ? `<div class="item muted small">Nada nesta seção.</div>` : ''}
-        ${visAuto.length ? `<div class="sec-auto">Automático: tudo que está 🔵 Aguardando cliente nas outras seções</div>${visAuto.map(i => itemRow(i, { showClient: false }).replace('<div class="title">', `<div class="faint small">${sectionNum(i.section)} · ${esc(sectionTitle(template().find(s => s.n === i.section) || sec, ym))}</div><div class="title">`)).join('')}` : ''}
+        ${visAuto.length ? `<div class="sec-auto">Automático: tudo que está 🔵 Aguardando cliente nas outras seções</div>${visAuto.map(i => itemRow(i, { showClient: false }).replace('<div class="title">', `<div class="faint small">${secNum(id, i.section)} · ${esc(sectionTitle(sectionDef(i.section), ym))}</div><div class="title">`)).join('')}` : ''}
         <div class="sec-foot"><button class="btn sm" data-add-sec="${sec.n}">${ICON.plus} Adicionar ${sec.type === 'lista' ? 'conteúdo' : 'item'}</button></div>
       </div>
     </div>`;
   }).join('');
 
-  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('🔎', 'Nada com este filtro.')}</div>`;
+  const addTopic = isAdmin() && vs.filter === 'all' ? `<button class="btn block add-topic" data-add-topic>${ICON.plus} Adicionar tópico</button>
+    <p class="faint small" style="text-align:center;margin:8px 0 0">Para excluir um tópico deste cliente, deslize o título dele para a esquerda.</p>` : '';
+  return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('🔎', 'Nada com este filtro.')}${addTopic}</div>`;
 }
 
 export function mountCliente(root, id, ym) {
@@ -117,21 +118,56 @@ export function mountCliente(root, id, ym) {
   root.querySelector('[data-pdf]')?.addEventListener('click', () => openReport({ clientId: id, ym, mode: 'pdf' }));
   root.querySelector('[data-txt]')?.addEventListener('click', () => openReport({ clientId: id, ym, mode: 'text' }));
   root.querySelector('[data-imp]')?.addEventListener('click', () => openImport(id, ym));
-  root.querySelector('[data-hide]')?.addEventListener('click', () => hideSections(id));
+  root.querySelector('[data-hide]')?.addEventListener('click', () => manageTopics(id));
+  root.querySelector('[data-add-topic]')?.addEventListener('click', () => addTopicSheet(id));
+  root.querySelectorAll('[data-sec-swipe]').forEach(h => h.addEventListener('swipe-left', () => confirmRemoveTopic(id, Number(h.dataset.secSwipe))));
 }
 
-function hideSections(id) {
-  const c = client(id);
-  const hidden = new Set(c.hidden_sections || []);
-  openSheet(() => `<div class="sheet-head"><div class="grow"><h2>Seções de ${esc(c.name)}</h2><div class="muted small">Desligue as seções que não se aplicam a este cliente. O modelo dos outros clientes não muda.</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
-    <div class="card list">${template().map(s => `<label class="list-row"><span class="sec-num">${sectionNum(s.n)}</span><span class="grow">${esc(sectionTitle(s, currentYM()))}</span><span class="switch"><input type="checkbox" data-sec="${s.n}" ${hidden.has(s.n) ? '' : 'checked'}><span></span></span></label>`).join('')}</div>`, {
+export function confirmRemoveTopic(id, n) {
+  const c = client(id), sec = clientSections(c).find(s => s.n === n); if (!sec) return;
+  const qtd = state.items.filter(i => i.client_id === id && i.section === n && !i.deleted_at).length;
+  confirmSheet(`Excluir o tópico "${sectionTitle(sec, currentYM())}"?`,
+    `Ele sai só de ${c.name}; os outros clientes não mudam. ${qtd ? `Os ${qtd} item(ns) dele vão para a lixeira (dá para restaurar por 30 dias). ` : ''}A numeração dos tópicos é refeita sozinha.`,
+    'Excluir tópico', true).then(async (ok) => { if (ok) { await removeClientSection(id, n); toast('Tópico excluído'); } });
+}
+
+export function addTopicSheet(id) {
+  const list = clientSections(id);
+  openSheet(() => `<div class="sheet-head"><div class="grow"><h2>Novo tópico</h2><div class="muted small">Só para ${esc(client(id).name)}. A numeração é refeita sozinha.</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <label class="field"><span>Nome do tópico</span><input class="input" data-t placeholder="Ex.: YouTube, Site, Eventos…" maxlength="60"></label>
+    <label class="field"><span>Posição</span><select class="input" data-after>
+      <option value="0">No início (vira o 01)</option>
+      ${list.map(s => `<option value="${s.n}" ${s === list[list.length - 1] ? 'selected' : ''}>Depois de ${s.num} · ${esc(sectionTitle(s, currentYM()))}</option>`).join('')}
+    </select></label>
+    <button class="btn primary block" data-s>Adicionar tópico</button>`, {
     onMount: (el) => {
       el.querySelector('[data-close]').onclick = closeSheet;
-      el.querySelectorAll('[data-sec]').forEach(inp => inp.onchange = async () => {
-        const n = Number(inp.dataset.sec);
-        if (inp.checked) hidden.delete(n); else hidden.add(n);
-        await updateClient(id, { hidden_sections: [...hidden].sort((a, b) => a - b) });
-      });
+      setTimeout(() => el.querySelector('[data-t]').focus(), 50);
+      el.querySelector('[data-s]').onclick = async () => {
+        const title = el.querySelector('[data-t]').value.trim();
+        if (!title) { el.querySelector('[data-t]').focus(); return toast('Escreva o nome do tópico'); }
+        const sec = await addClientSection(id, { title, afterN: Number(el.querySelector('[data-after]').value) });
+        closeSheet(); toast(`Tópico ${clientSections(id).find(s => s.n === sec.n)?.num} · ${title} adicionado`);
+      };
+    },
+  });
+}
+
+function manageTopics(id) {
+  const c = client(id);
+  openSheet(() => {
+    const list = clientSections(c);
+    const removed = template().filter(s => (c.hidden_sections || []).includes(s.n));
+    return `<div class="sheet-head"><div class="grow"><h2>Tópicos de ${esc(c.name)}</h2><div class="muted small">Só este cliente muda. A numeração é refeita sozinha.</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
+    <div class="card list">${list.map(s => `<div class="list-row"><span class="sec-num">${s.num}</span><span class="grow">${esc(sectionTitle(s, currentYM()))}${s.n > 100 ? ' <span class="tag">deste cliente</span>' : ''}</span><button class="btn sm danger" data-rm="${s.n}" aria-label="Excluir">Excluir</button></div>`).join('')}</div>
+    <button class="btn block" style="margin-top:10px" data-new>${ICON.plus} Adicionar tópico</button>
+    ${removed.length ? `<div class="section-title">Excluídos deste cliente</div><div class="card list">${removed.map(s => `<div class="list-row"><span class="grow muted">${esc(sectionTitle(s, currentYM()))}</span><button class="btn sm" data-back="${s.n}">Trazer de volta</button></div>`).join('')}</div>` : ''}`;
+  }, {
+    onMount: (el, sheet) => {
+      el.querySelector('[data-close]').onclick = closeSheet;
+      el.querySelector('[data-new]').onclick = () => addTopicSheet(id);
+      el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => confirmRemoveTopic(id, Number(b.dataset.rm)));
+      el.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => { await restoreClientSection(id, Number(b.dataset.back)); sheet.refresh(); toast('Tópico de volta'); });
     },
   });
 }

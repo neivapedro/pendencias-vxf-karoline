@@ -1,7 +1,7 @@
 // Painel (BI) de um cliente: leitura rápida do mês daquela conta.
 import { esc, ymLabel, ymAdd, ymName, isoToDate, today, toDateStr, diffDays, fmtDM, MONTHS_SHORT } from '../util.js';
 import { STATUS, isInfo, isOpen, isPendencia, dueState, daysOpen, monthStats, sectionTitle, sectionNum } from '../model.js';
-import { state, client, template, monthItems, person, waitingDays } from '../store.js';
+import { state, client, template, monthItems, person, waitingDays, clientSections } from '../store.js';
 import { empty, statusChip, avSpan } from '../ui.js';
 
 const ORDER = ['ok', 'prod', 'aprov', 'cli', 'pend', 'nao'];
@@ -85,8 +85,7 @@ export function renderPainel(clientId, ym) {
   const burnCard = card('Evolução no mês', 'Itens concluídos acumulados, dia a dia, e o total do mês', burn.html, table(['Dia', 'Concluídos', 'Total'], burn.rows.filter((r, i) => i % 3 === 0 || i === burn.rows.length - 1).map(r => [fmtDM(r.d), r.done, r.total])), 'b-full');
 
   /* ---------- Andamento por seção ---------- */
-  const hidden = new Set(c.hidden_sections || []);
-  const secRows = template().filter(s => !hidden.has(s.n)).map(s => {
+  const secRows = clientSections(c).map(s => {
     const l = items.filter(i => i.section === s.n);
     const by = {}; ORDER.forEach(k => by[k] = l.filter(i => i.status === k).length);
     return { s, n: l.length, by, done: by.ok };
@@ -94,10 +93,10 @@ export function renderPainel(clientId, ym) {
   const maxN = Math.max(...secRows.map(r => r.n));
   const secHtml = `<div class="hbars sections">${secRows.map(r => `
     <div class="hbar-row">
-      <div class="hbar-lbl"><span class="sec-num">${sectionNum(r.s.n)}</span><span class="ellipsis">${esc(sectionTitle(r.s, ym))}</span></div>
+      <div class="hbar-lbl"><span class="sec-num">${r.s.num}</span><span class="ellipsis">${esc(sectionTitle(r.s, ym))}</span></div>
       <div class="hbar-track"><div class="hbar stack" style="width:${r.n / maxN * 100}%">${ORDER.filter(k => r.by[k]).map(k => `<span tabindex="0" style="flex:${r.by[k]};background:${STATUS[k].color}" data-tip="${tip(`${sectionTitle(r.s, ym)}\n${STATUS[k].emoji} ${STATUS[k].label}: ${r.by[k]}`)}"></span>`).join('')}</div><b class="hbar-val">${r.done}/${r.n}</b></div>
     </div>`).join('')}</div>`;
-  const secCard = card('Andamento por seção', 'Concluídos / total em cada seção', secHtml, table(['Seção', ...ORDER.map(k => STATUS[k].emoji), 'Total'], secRows.map(r => [`${sectionNum(r.s.n)} ${esc(sectionTitle(r.s, ym))}`, ...ORDER.map(k => r.by[k]), r.n])), 'b-full');
+  const secCard = card('Andamento por seção', 'Concluídos / total em cada seção', secHtml, table(['Seção', ...ORDER.map(k => STATUS[k].emoji), 'Total'], secRows.map(r => [`${r.s.num} ${esc(sectionTitle(r.s, ym))}`, ...ORDER.map(k => r.by[k]), r.n])), 'b-full');
 
   /* ---------- Pendências por responsável ---------- */
   const people = {};

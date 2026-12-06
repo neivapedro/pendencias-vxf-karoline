@@ -576,3 +576,13 @@ textarea.input { resize: vertical; min-height: 80px; }
 .av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 .av.xxl { width: 72px; height: 72px; font-size: 24px; border-width: 3px; }
 .pop .pop-ph { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 6px; }
+
+/* Deslizar o título do tópico para excluir */
+.sec-head.sw-on { position: relative; overflow: hidden; }
+.sec-head.sw-on > * { transform: translateX(var(--sx, 0)); }
+.sec-head.sw-back > * { transition: transform .2s ease; }
+.sec-head.sw-l { background: color-mix(in srgb, #EF4444 18%, var(--card)); }
+.sec-head.sw-l::after { content: 'Excluir tópico 🗑'; position: absolute; right: 16px; top: 0; bottom: 0; display: flex; align-items: center; font-weight: 700; font-size: 13px; color: #EF4444; opacity: .6; }
+.sec-head.sw-arm.sw-l { background: color-mix(in srgb, #EF4444 34%, var(--card)); }
+.sec-head.sw-arm.sw-l::after { opacity: 1; }
+.add-topic { margin-top: 12px; border-style: dashed; }

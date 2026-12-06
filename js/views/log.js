@@ -1,6 +1,6 @@
 import { esc, fmtTime, today, addDays, isoToDate, parseDate, WEEKDAYS, MONTHS, ymLabel } from '../util.js';
 import { sectionNum } from '../model.js';
-import { state, person, client, activeClients, item } from '../store.js';
+import { state, person, client, activeClients, item, secNum } from '../store.js';
 import { avatar, empty } from '../ui.js';
 
 const vs = { client: '', person: '', period: '7', limit: 150 };
@@ -18,7 +18,7 @@ export function renderLog() {
     const c = client(l.client_id);
     const p = person(l.user_id);
     const target = l.item_title ? ` <b>${esc(l.item_title)}</b>` : '';
-    const where = [c?.name, l.ym ? ymLabel(l.ym) : '', l.section ? sectionNum(l.section) : ''].filter(Boolean).join(' · ');
+    const where = [c?.name, l.ym ? ymLabel(l.ym) : '', l.section ? (l.client_id && client(l.client_id) ? secNum(l.client_id, l.section) : sectionNum(l.section)) : ''].filter(Boolean).join(' · ');
     const canOpen = l.item_id && item(l.item_id);
     return `${sep}<div class="log-row" ${canOpen ? `role="button" data-open-item="${l.item_id}"` : ''}>${avatar(l.user_id, { size: 'lg', text: l.action, at: l.at })}
       <div class="grow"><div class="txt"><b>${esc(p?.name || '—')}</b> ${esc(l.action)}${l.field ? ` <span class="muted">${esc(l.field)}</span>` : ''}${l.field && target ? ' em' : ''}${target}</div>

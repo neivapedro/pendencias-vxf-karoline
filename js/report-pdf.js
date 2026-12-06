@@ -1,7 +1,7 @@
 // Relatório em PDF com visual de dashboard (gerado no próprio aparelho).
 import { fmtDMY, fmtDM, ymLabel, isoToDate, fmtDateTime, nowISO, ymAdd, today, MONTHS_SHORT } from './util.js';
 import { STATUS, isInfo, isOpen, isPendencia, daysOpen, dailyPct, dueState, monthStats, clientHealth, sectionTitle, sectionNum } from './model.js';
-import { client, template, monthItems, person, state, waitingDays } from './store.js';
+import { client, template, monthItems, person, state, waitingDays, clientSections, secNum, sectionDef } from './store.js';
 import { CONFIG } from './config.js';
 
 let jsPDFLoaded = null;
@@ -174,8 +174,7 @@ function clientPages(ctx, id, ym) {
   statusBar(ctx, st.by);
   charts(ctx, id, ym, items);
 
-  const hidden = new Set(c.hidden_sections || []);
-  const secs = template().filter(s => !hidden.has(s.n));
+  const secs = clientSections(c);
   const live = items;
 
   if (ctx.version === 'client') {
@@ -190,7 +189,7 @@ function clientPages(ctx, id, ym) {
     for (const [title, color, list] of groups) {
       if (!list.length) continue;
       blockTitle(ctx, `${title} (${list.length})`, color);
-      for (const it of list) itemLine(ctx, it, { showMeta: false, showNotes: false, prefix: `${sectionTitle(secs.find(s => s.n === it.section) || template()[0], ym)}: ` });
+      for (const it of list) itemLine(ctx, it, { showMeta: false, showNotes: false, prefix: `${sectionTitle(sectionDef(it.section), ym)}: ` });
       ctx.y += 3;
     }
     const posts = live.filter(i => i.post_date).sort((a, b) => a.post_date.localeCompare(b.post_date));
@@ -205,7 +204,7 @@ function clientPages(ctx, id, ym) {
   const overdue = live.filter(i => dueState(i) === 'overdue');
   if (overdue.length) {
     blockTitle(ctx, `Atrasadas (${overdue.length})`, '#EF4444');
-    for (const it of overdue) itemLine(ctx, it, { showNotes: false, prefix: `${sectionNum(it.section)} · ` });
+    for (const it of overdue) itemLine(ctx, it, { showNotes: false, prefix: `${secNum(id, it.section)} · ` });
     ctx.y += 3;
   }
   // Resumo por seção (mini barras)
@@ -223,7 +222,7 @@ function clientPages(ctx, id, ym) {
     const row = col ? i - Math.ceil(rows.length / 2) : i;
     const x = M + col * (colW + 6), y = startY + row * 7.2;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8); doc.setTextColor(...C.ink);
-    doc.text(clean(`${sectionNum(r.s.n)} ${sectionTitle(r.s, ym)}`).slice(0, 34), x, y);
+    doc.text(clean(`${r.s.num} ${sectionTitle(r.s, ym)}`).slice(0, 34), x, y);
     doc.setTextColor(...C.muted); doc.text(`${r.done}/${r.total}`, x + colW, y, { align: 'right' });
     doc.setFillColor(...C.line); doc.roundedRect(x, y + 1.3, colW, 1.8, 0.9, 0.9, 'F');
     if (r.done) { doc.setFillColor(...rgb('#22C55E')); doc.roundedRect(x, y + 1.3, colW * r.done / r.total, 1.8, 0.9, 0.9, 'F'); }
@@ -234,7 +233,7 @@ function clientPages(ctx, id, ym) {
     let list = live.filter(i => i.section === sec.n).sort((a, b) => (a.position || 0) - (b.position || 0));
     if (sec.type === 'cliente') list = list.concat(live.filter(i => i.section !== 13 && isOpen(i) && i.status === 'cli'));
     if (!list.length) continue;
-    blockTitle(ctx, `${sectionNum(sec.n)} | ${sectionTitle(sec, ym).toUpperCase()}`);
+    blockTitle(ctx, `${sec.num} | ${sectionTitle(sec, ym).toUpperCase()}`);
     for (const it of list) itemLine(ctx, it);
     ctx.y += 2;
   }

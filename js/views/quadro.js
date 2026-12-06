@@ -1,7 +1,7 @@
 // Quadro (Kanban) do cliente: uma coluna por status, arrastar e soltar para mudar.
 import { esc, fmtDM } from '../util.js';
 import { STATUS, isInfo, sectionTitle, sectionNum } from '../model.js';
-import { monthItems, sectionDef, updateItem } from '../store.js';
+import { monthItems, sectionDef, updateItem, secNum } from '../store.js';
 import { avatar, dueTag, ageTag, statusChip, toast } from '../ui.js';
 
 const COLS = ['pend', 'nao', 'prod', 'aprov', 'cli', 'ok'];
@@ -21,7 +21,7 @@ export function renderQuadro(clientId, ym) {
 function card(it) {
   const sub = [dueTag(it), ageTag(it), it.post_date ? `<span>📲 ${fmtDM(it.post_date)}</span>` : '', it.carried_from ? '<span class="tag carry">mês anterior</span>' : ''].filter(Boolean).join('');
   return `<article class="kcard" data-kid="${it.id}" data-open-item="${it.id}" tabindex="0">
-    <div class="kcard-sec">${sectionNum(it.section)} · ${esc(sectionTitle(sectionDef(it.section), it.ym))}</div>
+    <div class="kcard-sec">${secNum(it.client_id, it.section)} · ${esc(sectionTitle(sectionDef(it.section), it.ym))}</div>
     <div class="kcard-t">${esc(it.title)}</div>
     ${sub || it.assignee_id ? `<div class="kcard-f"><div class="sub">${sub}</div>${it.assignee_id ? avatar(it.assignee_id, { text: 'Responsável' }) : ''}</div>` : ''}
   </article>`;

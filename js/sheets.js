@@ -1,10 +1,7 @@
 // Folhas de ação: detalhe do item, status rápido, nova pendência, notificações, busca.
 import { esc, fmtDateTime, fmtDMY, currentYM, ymLabel, ymName, norm, today } from './util.js';
 import { STATUS, STATUS_ORDER, statusIcon, isInfo, isOpen, daysOpen, sectionTitle, sectionNum } from './model.js';
-import {
-  state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment,
-  deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays,
-} from './store.js';
+import { state, person, client, item, sectionDef, template, itemComments, itemLogs, updateItem, addItem, addComment, deleteItem, isAdmin, activeClients, monthItems, createMonth, myNotifications, markAllRead, waitingDays, clientSections, secNum } from './store.js';
 import { ICON, avatar, avSpan, statusDot, openSheet, closeSheet, toast, confirmSheet, hl, itemRow, infoValue } from './ui.js';
 
 const statusOptions = (cur) => `<div class="status-grid">${STATUS_ORDER.map(k => {
@@ -47,7 +44,7 @@ export function openItem(id) {
     return `
       <div class="sheet-head">
         <div class="grow">
-          <div class="muted small row" style="gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:${c?.color};display:inline-block"></i>${esc(c?.name)} · ${ymLabel(it.ym)} · ${sectionNum(it.section)} ${esc(sectionTitle(sec, it.ym))}</div>
+          <div class="muted small row" style="gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:${c?.color};display:inline-block"></i>${esc(c?.name)} · ${ymLabel(it.ym)} · ${secNum(it.client_id, it.section)} ${esc(sectionTitle(sec, it.ym))}</div>
         </div>
         <button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button>
       </div>
@@ -135,8 +132,7 @@ export function quickAdd({ clientId, ym, section } = {}) {
   const f = { client_id: clientId || clients[0].id, ym: ym || currentYM(), section: section || 16, title: '', status: 'pend', assignee_id: null, due_date: '', no_due: false, record_date: '', post_date: '' };
   const render = () => {
     const c = client(f.client_id);
-    const hidden = new Set(c?.hidden_sections || []);
-    const secs = template().filter(s => !hidden.has(s.n) && s.type !== 'periodos');
+    const secs = clientSections(c).filter(s => s.type !== 'periodos');
     const sd = sectionDef(f.section);
     const isList = sd?.type === 'lista';
     return `<div class="sheet-head"><h2 class="grow">Nova pendência</h2><button class="icon-btn" data-close aria-label="Fechar">${ICON.close}</button></div>
@@ -144,7 +140,7 @@ export function quickAdd({ clientId, ym, section } = {}) {
         <label class="field"><span>Cliente</span><select class="input" data-q="client_id">${clients.map(x => `<option value="${x.id}" ${x.id === f.client_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label class="field"><span>Mês</span><input type="month" class="input" data-q="ym" value="${f.ym}"></label>
       </div>
-      <label class="field"><span>Seção</span><select class="input" data-q="section">${secs.map(s => `<option value="${s.n}" ${s.n === f.section ? 'selected' : ''}>${sectionNum(s.n)} · ${esc(sectionTitle(s, f.ym))}</option>`).join('')}</select></label>
+      <label class="field"><span>Seção</span><select class="input" data-q="section">${secs.map(s => `<option value="${s.n}" ${s.n === f.section ? 'selected' : ''}>${s.num} · ${esc(sectionTitle(s, f.ym))}</option>`).join('')}</select></label>
       <label class="field"><span>O que precisa ser feito?</span><input class="input" data-q="title" placeholder="Ex.: Reels aromaterapia" value="${esc(f.title)}" autocomplete="off"></label>
       <div class="field"><span>Status</span>${statusOptions(f.status)}</div>
       <div class="field"><span>Responsável</span>${peoplePick(f.assignee_id, 'data-qa')}</div>

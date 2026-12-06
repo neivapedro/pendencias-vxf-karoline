@@ -1,7 +1,7 @@
 // Texto no formato que a equipe já usa no WhatsApp.
 import { fmtDM, ymLabel, isoToDate } from './util.js';
 import { STATUS, STATUS_ORDER, isInfo, isOpen, sectionTitle, sectionNum } from './model.js';
-import { client, template, monthItems, person } from './store.js';
+import { client, template, monthItems, person, clientSections } from './store.js';
 
 export function whatsappText({ clientIds, ym, version = 'full' }) {
   return clientIds.map(id => oneClient(id, ym, version)).filter(Boolean).join('\n\n━━━━━━━━━━━━━━\n\n');
@@ -22,12 +22,11 @@ function oneClient(id, ym, version) {
     'Legenda de status:',
     ...STATUS_ORDER.map(k => `${STATUS[k].emoji} ${STATUS[k].label}`),
   ];
-  for (const sec of template()) {
-    if (hidden.has(sec.n)) continue;
+  for (const sec of clientSections(c)) {
     let list = items.filter(i => i.section === sec.n).sort((a, b) => (a.position || 0) - (b.position || 0));
     if (sec.type === 'cliente') list = list.concat(items.filter(i => i.section !== 13 && isOpen(i) && i.status === 'cli'));
     if (!list.length) continue;
-    out.push('', `${sectionNum(sec.n)} | ${sectionTitle(sec, ym).toUpperCase()}`);
+    out.push('', `${sec.num} | ${sectionTitle(sec, ym).toUpperCase()}`);
     for (const it of list) out.push(line(it, version));
   }
   return out.join('\n');

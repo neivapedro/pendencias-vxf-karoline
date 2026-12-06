@@ -166,7 +166,27 @@ export const client = (id) => state.clients.find(c => c.id === id);
 export const activeClients = () => state.clients.filter(c => !c.archived).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 export const item = (id) => state.items.find(i => i.id === id);
 export const template = () => state.settings.template || DEFAULT_TEMPLATE;
-export const sectionDef = (n) => template().find(s => s.n === n) || DEFAULT_TEMPLATE.find(s => s.n === n);
+export const sectionDef = (n) => template().find(s => s.n === n) || DEFAULT_TEMPLATE.find(s => s.n === n)
+  || state.clients.flatMap(c => c.extra_sections || []).find(s => s.n === n) || { n, title: 'Tópico removido', type: 'lista', items: [] };
+
+// Tópicos de um cliente, na ordem em que aparecem, já com a numeração 01, 02… recalculada.
+// Modelo geral (menos os excluídos para este cliente) + tópicos próprios do cliente.
+export function clientSections(cOrId) {
+  const c = typeof cOrId === 'string' ? client(cOrId) : cOrId;
+  const hidden = new Set(c?.hidden_sections || []);
+  const all = [...template(), ...(c?.extra_sections || [])];
+  const byN = new Map(all.map(s => [s.n, s]));
+  const order = [];
+  for (const n of c?.section_order || []) if (byN.has(n) && !order.includes(n)) order.push(n);
+  // Tópicos que ainda não estão na ordem (ex.: novos no modelo) entram depois do anterior a eles
+  all.forEach((s, i) => {
+    if (order.includes(s.n)) return;
+    const prev = all.slice(0, i).reverse().find(x => order.includes(x.n));
+    order.splice(prev ? order.indexOf(prev.n) + 1 : 0, 0, s.n);
+  });
+  return order.filter(n => !hidden.has(n)).map((n, i) => ({ ...byN.get(n), num: String(i + 1).padStart(2, '0') }));
+}
+export const secNum = (clientId, n) => clientSections(clientId).find(s => s.n === n)?.num || '–';
 export const waitingDays = () => Number(state.settings.waiting_days ?? 2);
 export const liveItems = () => state.items.filter(i => !i.deleted_at);
 export const monthItems = (clientId, ym) => state.items.filter(i => i.client_id === clientId && i.ym === ym && !i.deleted_at);
@@ -299,6 +319,8 @@ export async function restoreItem(id) {
   const it = item(id); if (!it) return;
   Object.assign(it, { deleted_at: null, deleted_by: null }); emit();
   await backend().update('items', [id], { deleted_at: null, deleted_by: null });
+  const c = client(it.client_id);
+  if (c && (c.hidden_sections || []).includes(it.section)) await restoreClientSection(c.id, it.section, { withItems: false });
   await writeLogs([{ ...ctx(it), action: 'restaurou', field: null, old_value: null, new_value: 'restaurado da lixeira' }]);
 }
 export async function purgeItem(id) {
@@ -339,7 +361,7 @@ export async function createMonth(clientId, ym, { carry = true } = {}) {
   const c = client(clientId);
   const prevYm = state.items.filter(i => i.client_id === clientId && i.ym < ym && !i.deleted_at).map(i => i.ym).sort().pop();
   const carryFrom = carry && prevYm ? state.items.filter(i => i.client_id === clientId && i.ym === prevYm && isOpen(i) && i.status !== 'nao') : [];
-  const items = buildMonthItems({ client: c, ym, template: template(), userId: state.me.id, carryFrom });
+  const items = buildMonthItems({ client: c, ym, template: clientSections(c), userId: state.me.id, carryFrom });
   state.items.push(...items);
   const carriedIds = carryFrom.map(i => i.id);
   state.items.forEach(i => { if (carriedIds.includes(i.id)) i.carried_to = ym; });
@@ -364,7 +386,37 @@ export async function updateClient(id, patch) {
   const c = client(id); if (!c) return;
   Object.assign(c, patch); emit();
   await backend().update('clients', [id], patch);
-  await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).filter(k => k !== 'logo' || patch.logo !== c.logo).map(k => ({ name: 'nome', color: 'cor', logo: 'logo', archived: 'arquivado', hidden_sections: 'seções' }[k] || k)).join(', '), old_value: null, new_value: c.name }]);
+  await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).filter(k => k !== 'logo' || patch.logo !== c.logo).map(k => ({ name: 'nome', color: 'cor', logo: 'logo', archived: 'arquivado', hidden_sections: 'tópicos', extra_sections: 'tópicos', section_order: 'ordem dos tópicos' }[k] || k)).join(', '), old_value: null, new_value: c.name }]);
+}
+
+/* ---------------- Tópicos do cliente ---------------- */
+export async function addClientSection(clientId, { title, afterN = null }) {
+  if (!isAdmin()) return;
+  const c = client(clientId); if (!c || !title.trim()) return;
+  const used = [...template(), ...state.clients.flatMap(x => x.extra_sections || [])].map(s => s.n);
+  const n = Math.max(100, ...used) + 1; // número interno único; a numeração exibida é recalculada
+  const sec = { n, title: title.trim(), type: 'lista', items: [] };
+  const order = clientSections(c).map(s => s.n);
+  const hiddenOrder = (c.section_order || []).filter(x => !order.includes(x));
+  const at = afterN === null ? order.length : afterN === 0 ? 0 : order.indexOf(afterN) + 1;
+  order.splice(at, 0, n);
+  await updateClient(clientId, { extra_sections: [...(c.extra_sections || []), sec], section_order: [...order, ...hiddenOrder] });
+  return sec;
+}
+export async function removeClientSection(clientId, n) {
+  if (!isAdmin()) return;
+  const c = client(clientId); if (!c) return;
+  // Itens do tópico (todos os meses) vão para a lixeira: dá para restaurar por 30 dias
+  for (const it of state.items.filter(i => i.client_id === clientId && i.section === n && !i.deleted_at)) await deleteItem(it.id);
+  const isExtra = (c.extra_sections || []).some(s => s.n === n);
+  if (isExtra) await updateClient(clientId, { extra_sections: c.extra_sections.filter(s => s.n !== n), section_order: (c.section_order || []).filter(x => x !== n) });
+  else await updateClient(clientId, { hidden_sections: [...new Set([...(c.hidden_sections || []), n])].sort((a, b) => a - b) });
+}
+export async function restoreClientSection(clientId, n, { withItems = true } = {}) {
+  const c = client(clientId); if (!c) return;
+  await updateClient(clientId, { hidden_sections: (c.hidden_sections || []).filter(x => x !== n) });
+  // Os itens que foram para a lixeira junto com o tópico voltam também
+  if (withItems) for (const it of state.items.filter(i => i.client_id === clientId && i.section === n && i.deleted_at)) await restoreItem(it.id);
 }
 
 /* ---------------- Pessoas ---------------- */

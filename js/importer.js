@@ -1,7 +1,7 @@
 // Importa o texto de pendências do WhatsApp e transforma em itens das seções.
 import { esc, norm, ymLabel, ymName } from './util.js';
 import { STATUS, STATUS_ORDER, sectionTitle, sectionNum } from './model.js';
-import { client, template, sectionDef, monthItems, createMonth, importItems } from './store.js';
+import { client, template, clientSections, sectionDef, monthItems, createMonth, importItems } from './store.js';
 import { ICON, openSheet, closeSheet, toast } from './ui.js';
 
 // Palavras-chave → seção
@@ -102,7 +102,7 @@ export function parseWhatsapp(text, ym) {
 export function openImport(clientId, ym) {
   const c = client(clientId);
   let step = 'paste', text = '', rows = [];
-  const secs = template().filter(s => s.type !== 'periodos');
+  const secs = clientSections(c).filter(s => s.type !== 'periodos');
   const render = () => {
     if (step === 'paste') return `<div class="sheet-head"><div class="grow"><h2>Importar do WhatsApp</h2><div class="muted small">${esc(c.name)} · ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
       <p class="muted small">Cole aqui a mensagem de pendências como vocês mandam hoje. O app separa por seção e lê os status pelos emojis (🟢🟡🟠🔴🔵⚪ ✅) e por palavras como "aguardando material do cliente" e "em criação". Você confere tudo antes de importar.</p>
@@ -111,7 +111,7 @@ export function openImport(clientId, ym) {
     return `<div class="sheet-head"><div class="grow"><h2>Conferir importação</h2><div class="muted small">${rows.filter(r => r.include).length} de ${rows.length} itens serão criados em ${ymLabel(ym)}</div></div><button class="icon-btn" data-close>${ICON.close}</button></div>
       <div class="import-preview">${rows.map((r, i) => `<div class="import-row">
         <label class="check"><input type="checkbox" data-inc="${i}" ${r.include ? 'checked' : ''}><input class="input grow" data-title="${i}" value="${esc(r.title)}"></label>
-        <div class="grid3"><select class="input" data-sec="${i}">${secs.map(s => `<option value="${s.n}" ${s.n === r.section ? 'selected' : ''}>${sectionNum(s.n)} · ${esc(sectionTitle(s, ym))}</option>`).join('')}</select>
+        <div class="grid3"><select class="input" data-sec="${i}">${secs.map(s => `<option value="${s.n}" ${s.n === r.section ? 'selected' : ''}>${s.num} · ${esc(sectionTitle(s, ym))}</option>`).join('')}</select>
         <select class="input" data-st="${i}">${STATUS_ORDER.map(k => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${STATUS[k].emoji} ${STATUS[k].label}</option>`).join('')}</select></div>
         ${r.notes || r.post_date ? `<div class="muted small">${r.post_date ? `📲 ${r.post_date.slice(8)}/${r.post_date.slice(5, 7)} ` : ''}${esc(r.notes)}</div>` : ''}
       </div>`).join('') || '<div class="empty">Nada reconhecido no texto.</div>'}</div>

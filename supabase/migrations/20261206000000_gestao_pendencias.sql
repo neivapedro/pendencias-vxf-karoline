@@ -44,6 +44,8 @@ create table if not exists public.gp_clients (
 
 alter table public.gp_clients add column if not exists logo text;
 alter table public.gp_profiles add column if not exists photo text;
+alter table public.gp_clients add column if not exists extra_sections jsonb not null default '[]'::jsonb;
+alter table public.gp_clients add column if not exists section_order jsonb;
 
 create table if not exists public.gp_items (
   id uuid primary key default gen_random_uuid(),
