@@ -860,3 +860,4 @@ body.sheet-open #view { transform: scale(.97); filter: brightness(.92); }
   .cal-day.wk { background: color-mix(in srgb, var(--bg-2) 60%, transparent); }
 }
 @media (max-width: 420px) { .tabs-bar .tabs button { padding: 7px 11px; } .tabs-bar .btn.sm { padding: 7px 10px; } }
+.sec-head { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

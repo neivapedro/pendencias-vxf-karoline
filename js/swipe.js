@@ -5,7 +5,7 @@ import { toast, haptic } from './ui.js';
 import { quickStatus } from './sheets.js';
 
 const LIMIT = 80;
-let g = null, suppress = false;
+let g = null, suppress = false, suppressAll = false;
 
 function reset(el) {
   el.classList.add('sw-back');
@@ -20,7 +20,19 @@ export function initSwipe() {
     if (e.target.closest('input,select,textarea,a') || document.querySelector('.sheet-backdrop')) return;
     const t = e.touches[0];
     const head = e.target.closest('[data-sec-swipe]');
-    if (head) { g = { el: head, sec: true, x0: t.clientX, y0: t.clientY, dx: 0, mode: null }; return; }
+    if (head) {
+      g = { el: head, sec: true, x0: t.clientX, y0: t.clientY, dx: 0, mode: null };
+      // Segurar o dedo ~0,6 s sobre o título também abre a exclusão
+      const me = g;
+      me.hold = setTimeout(() => {
+        if (g !== me || me.mode) return;
+        g = null; haptic(20);
+        // o "clique" que vem quando o dedo sai não pode fechar a confirmação que acabou de abrir
+        suppressAll = true; setTimeout(() => (suppressAll = false), 700);
+        head.dispatchEvent(new CustomEvent('swipe-left'));
+      }, 600);
+      return;
+    }
     const el = e.target.closest('.item[data-open-item]');
     if (!el) return;
     const it = item(el.dataset.openItem);
@@ -33,7 +45,8 @@ export function initSwipe() {
     const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
     if (!g.mode) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      g.mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
+      clearTimeout(g.hold);
+      g.mode = Math.abs(dx) > Math.abs(dy) * (g.sec ? 1.1 : 1.4) ? 'x' : 'y';
       if (g.mode === 'y') { g = null; return; }
       g.el.classList.add('sw-on');
     }
@@ -52,6 +65,7 @@ export function initSwipe() {
 
   const end = async () => {
     if (!g) return;
+    clearTimeout(g.hold);
     const { el, it, dx, mode, sec } = g; g = null;
     if (mode !== 'x') return;
     suppress = true; setTimeout(() => (suppress = false), 80);
@@ -64,5 +78,5 @@ export function initSwipe() {
   };
   document.addEventListener('touchend', end);
   document.addEventListener('touchcancel', end);
-  document.addEventListener('click', (e) => { if (suppress && e.target.closest('.item,[data-sec-swipe]')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('click', (e) => { if (suppressAll) { e.stopPropagation(); e.preventDefault(); return; } if (suppress && e.target.closest('.item,[data-sec-swipe]')) { e.stopPropagation(); e.preventDefault(); } }, true);
 }

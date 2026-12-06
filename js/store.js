@@ -384,8 +384,10 @@ export async function addClient({ name, color, logo = null }) {
 export async function updateClient(id, patch) {
   if (!isAdmin()) return;
   const c = client(id); if (!c) return;
+  const before = Object.fromEntries(Object.keys(patch).map(k => [k, c[k]]));
   Object.assign(c, patch); emit();
-  await backend().update('clients', [id], patch);
+  // Se o servidor recusar, a tela volta ao que era e o erro sobe para quem chamou
+  try { await backend().update('clients', [id], patch); } catch (e) { Object.assign(c, before); emit(); throw e; }
   await writeLogs([{ client_id: id, item_id: null, ym: null, section: null, item_title: null, action: 'alterou o cliente', field: Object.keys(patch).filter(k => k !== 'logo' || patch.logo !== c.logo).map(k => ({ name: 'nome', color: 'cor', logo: 'logo', archived: 'arquivado', hidden_sections: 'tópicos', extra_sections: 'tópicos', section_order: 'ordem dos tópicos' }[k] || k)).join(', '), old_value: null, new_value: c.name }]);
 }
 
@@ -406,11 +408,11 @@ export async function addClientSection(clientId, { title, afterN = null }) {
 export async function removeClientSection(clientId, n) {
   if (!isAdmin()) return;
   const c = client(clientId); if (!c) return;
-  // Itens do tópico (todos os meses) vão para a lixeira: dá para restaurar por 30 dias
-  for (const it of state.items.filter(i => i.client_id === clientId && i.section === n && !i.deleted_at)) await deleteItem(it.id);
+  // Primeiro tira o tópico do cliente (se o servidor recusar, nada muda); depois os itens vão para a lixeira (30 dias)
   const isExtra = (c.extra_sections || []).some(s => s.n === n);
   if (isExtra) await updateClient(clientId, { extra_sections: c.extra_sections.filter(s => s.n !== n), section_order: (c.section_order || []).filter(x => x !== n) });
   else await updateClient(clientId, { hidden_sections: [...new Set([...(c.hidden_sections || []), n])].sort((a, b) => a - b) });
+  for (const it of state.items.filter(i => i.client_id === clientId && i.section === n && !i.deleted_at)) await deleteItem(it.id);
 }
 export async function restoreClientSection(clientId, n, { withItems = true } = {}) {
   const c = client(clientId); if (!c) return;

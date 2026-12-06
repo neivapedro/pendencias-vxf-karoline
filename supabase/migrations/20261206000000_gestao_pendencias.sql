@@ -189,7 +189,8 @@ grant execute on function public.gp_entrar() to authenticated;
 create or replace function public.gp_guard_profiles() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.gp_is_admin() and (new.is_admin is distinct from old.is_admin or new.active is distinct from old.active or new.email is distinct from old.email) then
+  -- auth.uid() vazio = alteração feita direto no painel do Supabase (SQL), não pelo app
+  if auth.uid() is not null and not public.gp_is_admin() and (new.is_admin is distinct from old.is_admin or new.active is distinct from old.active or new.email is distinct from old.email) then
     raise exception 'Sem permissão';
   end if;
   return new;

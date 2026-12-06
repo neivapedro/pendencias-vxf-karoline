@@ -88,7 +88,7 @@ export function renderCliente(id, ym) {
     const closed = vs.collapsed[key] ?? (vs.filter === 'all' && allDone);
     const dots = own.filter(i => !isInfo(i) && i.status && !i.carried_to).slice(0, 12).map(i => `<i style="background:${STATUS[i.status].color}"></i>`).join('');
     return `<div class="card sec ${closed ? 'closed' : ''}">
-      <button class="sec-head" data-toggle="${key}" ${isAdmin() ? `data-sec-swipe="${sec.n}"` : ''}><span class="sec-num">${sec.num}</span><span class="sec-name">${esc(sectionTitle(sec, ym))}</span><span class="sec-dots">${dots}</span><span class="sec-chev">${ICON.chevD.replace('<svg', '<svg width="18" height="18"')}</span></button>
+      <button class="sec-head" data-toggle="${key}" data-sec-swipe="${sec.n}"><span class="sec-num">${sec.num}</span><span class="sec-name">${esc(sectionTitle(sec, ym))}</span><span class="sec-dots">${dots}</span><span class="sec-chev">${ICON.chevD.replace('<svg', '<svg width="18" height="18"')}</span></button>
       <div class="sec-body">
         ${vis.map(i => itemRow(i)).join('')}
         ${!vis.length && !visAuto.length ? `<div class="item muted small">Nada nesta seção.</div>` : ''}
@@ -99,7 +99,7 @@ export function renderCliente(id, ym) {
   }).join('');
 
   const addTopic = isAdmin() && vs.filter === 'all' ? `<button class="btn block add-topic" data-add-topic>${ICON.plus} Adicionar tópico</button>
-    <p class="faint small" style="text-align:center;margin:8px 0 0">Para excluir um tópico deste cliente, deslize o título dele para a esquerda.</p>` : '';
+    <p class="faint small" style="text-align:center;margin:8px 0 0">Para excluir um tópico deste cliente, deslize o título dele para a esquerda (ou segure o dedo sobre ele).</p>` : '';
   return `<div class="container">${head}${tabs}<div class="spacer"></div>${kpis}${toolbar}${sections || empty('filter', 'Nada com este filtro', 'Toque em "Tudo" para ver todos os tópicos.')}${addTopic}</div>`;
 }
 
@@ -123,14 +123,20 @@ export function mountCliente(root, id, ym) {
   root.querySelector('[data-hide]')?.addEventListener('click', () => manageTopics(id));
   root.querySelector('[data-add-topic]')?.addEventListener('click', () => addTopicSheet(id));
   root.querySelectorAll('[data-sec-swipe]').forEach(h => h.addEventListener('swipe-left', () => confirmRemoveTopic(id, Number(h.dataset.secSwipe))));
+  root.querySelectorAll('[data-sec-swipe]').forEach(h => h.addEventListener('contextmenu', (e) => e.preventDefault()));
 }
 
 export function confirmRemoveTopic(id, n) {
+  if (!isAdmin()) return toast('Só quem é administrador pode excluir tópicos. Peça para a Karoline liberar.', { type: 'err', ms: 4500 });
   const c = client(id), sec = clientSections(c).find(s => s.n === n); if (!sec) return;
   const qtd = state.items.filter(i => i.client_id === id && i.section === n && !i.deleted_at).length;
   confirmSheet(`Excluir o tópico "${sectionTitle(sec, currentYM())}"?`,
     `Ele sai só de ${c.name}; os outros clientes não mudam. ${qtd ? `Os ${qtd} item(ns) dele vão para a lixeira (dá para restaurar por 30 dias). ` : ''}A numeração dos tópicos é refeita sozinha.`,
-    'Excluir tópico', true).then(async (ok) => { if (ok) { await removeClientSection(id, n); toast('Tópico excluído'); } });
+    'Excluir tópico', true).then(async (ok) => {
+      if (!ok) return;
+      try { await removeClientSection(id, n); toast('Tópico excluído'); }
+      catch (e) { console.error(e); toast('Não foi possível excluir o tópico: ' + (e?.message || e), { type: 'err', ms: 6000 }); }
+    });
 }
 
 export function addTopicSheet(id) {
@@ -148,7 +154,9 @@ export function addTopicSheet(id) {
       el.querySelector('[data-s]').onclick = async () => {
         const title = el.querySelector('[data-t]').value.trim();
         if (!title) { el.querySelector('[data-t]').focus(); return toast('Escreva o nome do tópico'); }
-        const sec = await addClientSection(id, { title, afterN: Number(el.querySelector('[data-after]').value) });
+        let sec;
+        try { sec = await addClientSection(id, { title, afterN: Number(el.querySelector('[data-after]').value) }); }
+        catch (e) { console.error(e); return toast('Não foi possível adicionar: ' + (e?.message || e), { type: 'err', ms: 6000 }); }
         closeSheet(); toast(`Tópico ${clientSections(id).find(s => s.n === sec.n)?.num} · ${title} adicionado`);
       };
     },
@@ -169,7 +177,7 @@ function manageTopics(id) {
       el.querySelector('[data-close]').onclick = closeSheet;
       el.querySelector('[data-new]').onclick = () => addTopicSheet(id);
       el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => confirmRemoveTopic(id, Number(b.dataset.rm)));
-      el.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => { await restoreClientSection(id, Number(b.dataset.back)); sheet.refresh(); toast('Tópico de volta'); });
+      el.querySelectorAll('[data-back]').forEach(b => b.onclick = async () => { try { await restoreClientSection(id, Number(b.dataset.back)); } catch (e) { return toast('Não foi possível trazer de volta: ' + (e?.message || e), { type: 'err', ms: 6000 }); } sheet.refresh(); toast('Tópico de volta'); });
     },
   });
 }
