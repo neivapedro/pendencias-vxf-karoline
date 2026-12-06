@@ -9,6 +9,7 @@ import { ICON, avatar, openSheet, closeSheet, toast, confirmSheet, empty, client
 import { bind } from '../ui.js';
 import { enablePush, pushPermission, isIOS, isStandalone } from '../push.js';
 import { CONFIG } from '../config.js';
+import { PALETTES, getMode, getColor, setTheme, themeVars, isDark } from '../theme.js';
 
 const row = (inner, attrs = '') => `<div class="list-row" ${attrs}>${inner}</div>`;
 const link = (href, label, sub = '') => `<a class="list-row" href="${href}" style="color:inherit;text-decoration:none"><span class="grow"><b>${label}</b>${sub ? `<div class="muted small">${sub}</div>` : ''}</span><span class="chev">${ICON.chevR}</span></a>`;
@@ -20,7 +21,7 @@ export function renderAjustes(sub) {
   if (sub === 'modelo' && isAdmin()) return modelo();
   if (sub === 'lixeira' && isAdmin()) return lixeira();
   const me = state.me;
-  const theme = localStorage.getItem('gp-theme') || 'auto';
+  const mode = getMode(), color = getColor(), dark = isDark();
   return `<div class="container">
     <div class="page-head"><div><h1>Ajustes</h1></div></div>
     <div class="card pad row">${avatar(me.id, { size: 'xl' })}<div class="grow"><b style="font-size:1rem">${esc(me.name)}</b><div class="muted small">${esc(me.email || '')}</div></div><button class="btn sm" data-edit-me>Editar</button></div>
@@ -32,7 +33,12 @@ export function renderAjustes(sub) {
     </div>
 
     <div class="section-title">Aparência</div>
-    <div class="card pad"><div class="chips">${[['auto', 'Automático'], ['dark', 'Escuro'], ['light', 'Claro']].map(([k, l]) => `<button class="chip ${theme === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div></div>
+    <div class="card pad">
+      <div class="small muted" style="margin-bottom:8px">Modo</div>
+      <div class="chips">${[['auto', 'Automático'], ['dark', 'Escuro'], ['light', 'Claro']].map(([k, l]) => `<button class="chip ${mode === k ? 'on' : ''}" data-theme="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+      <div class="small muted" style="margin:14px 0 2px">Cor do app <span class="faint">· só para você, em todos os seus aparelhos</span></div>
+      ${PALETTES.map(g => `<div class="pal-group">${g.group}</div><div class="pal-grid">${g.items.map(p => { const v = themeVars(p.id, dark); return `<button class="pal ${color === p.id ? 'on' : ''}" data-color="${p.id}" aria-pressed="${color === p.id}" aria-label="Cor ${esc(p.name)}" style="--pa:${v.accent};--pb:${v.bg};--pc2:${v.card};--pi:${v['accent-ink']}"><span class="pal-sw"><i></i>${color === p.id ? ICON.check : ''}</span><span class="pal-n">${esc(p.name)}</span></button>`; }).join('')}</div>`).join('')}
+    </div>
 
     ${isAdmin() ? `<div class="section-title">Administração</div>
     <div class="card list">
@@ -65,7 +71,10 @@ export function mountAjustes(root, sub) {
   root.querySelector('[data-edit-me]').onclick = () => editPerson(me.id);
   root.querySelector('[data-push]').onclick = async () => { const r = await enablePush(); toast(r.msg); window.dispatchEvent(new Event('rerender')); };
   root.querySelectorAll('[data-pref]').forEach(i => i.onchange = () => updateProfile(me.id, { prefs: { ...(me.prefs || {}), [i.dataset.pref]: i.checked } }));
-  root.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { localStorage.setItem('gp-theme', b.dataset.theme); window.applyTheme(); window.dispatchEvent(new Event('rerender')); });
+  // Tema: muda na hora neste aparelho e guarda no perfil (os outros aparelhos da pessoa acompanham)
+  const saveTheme = (patch) => { setTheme(patch); updateProfile(me.id, { prefs: { ...(me.prefs || {}), ...(patch.mode ? { theme_mode: patch.mode } : {}), ...(patch.color ? { theme_color: patch.color } : {}) } }).catch(() => {}); window.dispatchEvent(new Event('rerender')); };
+  root.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => saveTheme({ mode: b.dataset.theme }));
+  root.querySelectorAll('[data-color]').forEach(b => b.onclick = () => saveTheme({ color: b.dataset.color }));
   bind(root.querySelector('[data-wait]'), 'change', (e) => { const v = Math.max(1, Number(e.target.value) || 2); setSetting('waiting_days', v, 'Dias para aviso "aguardando cliente"'); toast('Salvo'); });
   bind(root.querySelector('[data-backup]'), 'click', () => {
     const blob = new Blob([JSON.stringify(exportBackup(), null, 1)], { type: 'application/json' });

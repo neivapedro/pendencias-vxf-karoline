@@ -84,7 +84,7 @@ export function renderCalendario() {
     vs.weekStart ||= (() => { const d = parseDate(t); d.setDate(d.getDate() - d.getDay()); return toDateStr(d); })();
     list = Array.from({ length: 7 }, (_, i) => addDays(vs.weekStart, i)).map(ds => {
       const d = parseDate(ds); const de = byDay[ds] || [];
-      return `<div class="section-title" ${ds === t ? 'style="color:var(--accent)"' : ''}>${WEEKDAYS[d.getDay()]}, ${fmtDM(ds)}${ds === t ? ' · hoje' : ''} <span class="count">${de.length}</span></div>${de.length ? `<div class="card list">${de.map(evRow).join('')}</div>` : ''}`;
+      return `<div class="section-title" ${ds === t ? 'style="color:var(--accent-text)"' : ''}>${WEEKDAYS[d.getDay()]}, ${fmtDM(ds)}${ds === t ? ' · hoje' : ''} <span class="count">${de.length}</span></div>${de.length ? `<div class="card list">${de.map(evRow).join('')}</div>` : ''}`;
     }).join('');
   }
 

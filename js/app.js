@@ -16,17 +16,14 @@ import { renderLog, mountLog } from './views/log.js';
 import { renderRelatorios, mountRelatorios } from './views/relatorios.js';
 import { renderAjustes, mountAjustes } from './views/ajustes.js';
 
+import { applyTheme, syncFromProfile } from './theme.js';
+
 const app = document.getElementById('app');
 
-/* ---------- Tema ---------- */
-window.applyTheme = () => {
-  const pref = localStorage.getItem('gp-theme') || 'auto';
-  const dark = pref === 'dark' || (pref === 'auto' && !window.matchMedia('(prefers-color-scheme: light)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1C1714' : '#FAF7F2');
-};
-window.applyTheme();
-window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', window.applyTheme);
+/* ---------- Tema (modo + cor, escolha de cada pessoa) ---------- */
+window.applyTheme = applyTheme;
+applyTheme();
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
 
 /* ---------- Tamanho do texto (Dynamic Type) ----------
    No iPhone/iPad o app usa o tamanho escolhido em Ajustes › Tela e Brilho › Tamanho do Texto.
@@ -292,10 +289,12 @@ function handle(res) {
   if (started) return;
   started = true;
   if (/access_token|type=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/hoje');
+  // cor/modo escolhidos pela pessoa em outro aparelho
+  syncFromProfile(state.me?.prefs);
   renderShell();
   renderView();
   updateSync();
-  onChange(() => { renderView(); activeSheet()?.refresh(); });
+  onChange(() => { syncFromProfile(state.me?.prefs); renderView(); activeSheet()?.refresh(); });
 }
 async function start(user) { handle(await loadRemote(user)); }
 
